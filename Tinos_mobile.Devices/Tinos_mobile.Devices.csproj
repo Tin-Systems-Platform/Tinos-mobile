@@ -1,0 +1,15 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+	<NoWarn>$(NoWarn);COSMOS0003</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Folder Include="Samsung\SM-A105FN\Battery\" />
+    <Folder Include="Samsung\SM-A105FN\TouchScreen\" />
+  </ItemGroup>
+
+</Project>
