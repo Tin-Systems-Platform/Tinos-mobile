@@ -2,7 +2,7 @@
 
   <PropertyGroup>
 	  <CosmosEnableKeyboard>false</CosmosEnableKeyboard>
-	  <CosmosEnableMouse>false</CosmosEnableMouse>
+	  <CosmosEnableMouse>true</CosmosEnableMouse>
 	  <CosmosEnableNetwork>false</CosmosEnableNetwork>
 	  <CosmosEnablePci>false</CosmosEnablePci>
 	  <CosmosEnableUART>false</CosmosEnableUART>
@@ -14,6 +14,8 @@
   <ItemGroup>
     <PackageReference Include="Cosmos.Kernel" Version="3.0.99" />
     <PackageReference Include="Cosmos.Kernel.System" Version="3.0.99" />
+
+	  <PackageReference Include="Cosmos.Kernel.HAL" Version="3.0.99" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Tinos_mobile.Applications\Tinos_mobile.Applications.csproj" />

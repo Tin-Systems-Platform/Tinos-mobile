@@ -8,4 +8,9 @@
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
+	<ItemGroup>
+		<PackageReference Include="Cosmos.Kernel" Version="3.0.99" />
+		<PackageReference Include="Cosmos.Kernel.System" Version="3.0.99" />
+		<PackageReference Include="Tinos.Api.Common" Version="1.0.0-alpha2" />
+	</ItemGroup>
 </Project>
