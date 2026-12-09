@@ -1,4 +1,4 @@
-<Project Sdk="Cosmos.Sdk/3.0.99">
+<Project Sdk="Cosmos.Sdk/3.0.100">
 
   <PropertyGroup>
 	  <CosmosEnableKeyboard>false</CosmosEnableKeyboard>
@@ -12,10 +12,10 @@
 
   <!-- Core kernel packages -->
   <ItemGroup>
-    <PackageReference Include="Cosmos.Kernel" Version="3.0.99" />
-    <PackageReference Include="Cosmos.Kernel.System" Version="3.0.99" />
+    <PackageReference Include="Cosmos.Kernel" Version="3.0.100" />
+    <PackageReference Include="Cosmos.Kernel.System" Version="3.0.100" />
 
-	  <PackageReference Include="Cosmos.Kernel.HAL" Version="3.0.99" />
+	  <PackageReference Include="Cosmos.Kernel.HAL" Version="3.0.100" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Tinos_mobile.Applications\Tinos_mobile.Applications.csproj" />
