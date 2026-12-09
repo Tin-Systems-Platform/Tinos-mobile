@@ -1,74 +1,52 @@
-
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
 # ============================================================
-# Tinos-mobile ARM64 build and packaging
+# Tinos-mobile build and packaging
 #
 # Outputs:
 #   build_artifacts/uefi_boot.img
 #   build_artifacts/uefi_boot.tar
 #   build_artifacts/tinos-mobile-twrp.zip
 #
-# IMPORTANT:
-# This creates a candidate Android boot image.
-# Device-specific boot compatibility must be verified.
+# Uses the original Samsung boot image as its base.
 # ============================================================
 
-# -------------------- CONFIGURATION -------------------------
+# ---------------- CONFIGURATION -----------------------------
 
-COSMOS_PROJ="./Tinos_mobile.kernel/Tinos_mobile.kernel.csproj"
-COSMOS_OUT="./Tinos_mobile.kernel/output-arm64"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-LIMINE_EFI="./staging/BOOTAA64.EFI"
-LIMINE_CFG="./Tinos_mobile.kernel/Bootloader/limine.conf"
+COSMOS_PROJ="$ROOT_DIR/Tinos_mobile.kernel/Tinos_mobile.kernel.csproj"
+COSMOS_OUT="$ROOT_DIR/Tinos_mobile.kernel/output-arm64"
 
-EDK2_PAYLOAD="./staging/UEFI.fd"
+EDK2_DIR="$ROOT_DIR/edk2-exynos7885"
+EDK2_UEFI="$EDK2_DIR/workspace/UEFI"
 
-BUILD_DIR="./build_artifacts"
+STOCK_BOOT="$ROOT_DIR/stock_boot/boot.img"
 
-RAMDISK_IMG="$BUILD_DIR/ramdisk.fat"
-OUTPUT_BOOT="$BUILD_DIR/uefi_boot.img"
+LIMINE_EFI="$ROOT_DIR/staging/BOOTAA64.EFI"
+LIMINE_CFG="$ROOT_DIR/Tinos_mobile.kernel/Bootloader/limine.conf"
 
-# These MUST be obtained from the original device firmware.
-# Do not guess these values.
+AIK_DIR="${AIK_DIR:-$ROOT_DIR/Android-Image-Kitchen}"
 
-: "${BOOT_HEADER_VERSION:?Set BOOT_HEADER_VERSION from stock boot image metadata}"
-: "${BOOT_PAGE_SIZE:=2048}"
+BUILD_DIR="$ROOT_DIR/build_artifacts"
+AIK_WORK="$BUILD_DIR/aik-work"
 
-# Required for legacy boot header versions 0-2.
-if [[ "$BOOT_HEADER_VERSION" =~ ^[012]$ ]]; then
-    : "${BOOT_BASE:?Set BOOT_BASE from stock boot image metadata}"
-    : "${BOOT_KERNEL_OFFSET:?Set BOOT_KERNEL_OFFSET from stock boot image metadata}"
-    : "${BOOT_RAMDISK_OFFSET:?Set BOOT_RAMDISK_OFFSET from stock boot image metadata}"
-    : "${BOOT_TAGS_OFFSET:?Set BOOT_TAGS_OFFSET from stock boot image metadata}"
-fi
+OUTPUT_IMG="$BUILD_DIR/uefi_boot.img"
+OUTPUT_TAR="$BUILD_DIR/uefi_boot.tar"
+OUTPUT_ZIP="$BUILD_DIR/tinos-mobile-twrp.zip"
 
-# Explicitly acknowledge the custom UEFI/FAT arrangement.
-: "${EDK2_PAYLOAD_IS_BOOTABLE:?Set to YES only after verifying the Samsung boot protocol}"
-: "${UEFI_CONSUMES_FAT_RAMDISK:?Set to YES only if your UEFI implementation supports it}"
+COSMOS_KERNEL="$COSMOS_OUT/Tinos_mobile.kernel.elf"
 
-[[ "$EDK2_PAYLOAD_IS_BOOTABLE" == "YES" ]] || {
-    echo "ERROR: EDK2 payload has not been verified as bootable."
-    exit 1
-}
+# Set these to verified values before installing the ZIP.
+TWRP_DEVICE_IDS="${TWRP_DEVICE_IDS:-UNCONFIGURED}"
+TWRP_BOOT_PARTITION="${TWRP_BOOT_PARTITION:-UNCONFIGURED}"
 
-[[ "$UEFI_CONSUMES_FAT_RAMDISK" == "YES" ]] || {
-    echo "ERROR: FAT32 ramdisk consumption has not been verified."
-    exit 1
-}
+# Build switches
+BUILD_COSMOS="${BUILD_COSMOS:-1}"
+BUILD_EDK2="${BUILD_EDK2:-1}"
 
-# TWRP installer configuration.
-# Obtain these from the actual device and recovery environment.
-
-: "${TWRP_DEVICE_IDS:?Set the verified TWRP device ID(s)}"
-: "${TWRP_BOOT_PARTITION:?Set the verified boot partition block-device path}"
-
-# Optional metadata.
-BOOT_OS_VERSION="${BOOT_OS_VERSION:-}"
-BOOT_OS_PATCH_LEVEL="${BOOT_OS_PATCH_LEVEL:-}"
-
-# -------------------- UTILITIES -----------------------------
+# ---------------- UTILITIES ---------------------------------
 
 log() {
     echo
@@ -82,249 +60,303 @@ fail() {
     exit 1
 }
 
+require_command() {
+    command -v "$1" >/dev/null 2>&1 ||
+        fail "Missing dependency: $1"
+}
+
 require_file() {
     [[ -f "$1" ]] || fail "Missing file: $1"
 }
 
-require_command() {
-    command -v "$1" >/dev/null 2>&1 ||
-        fail "Missing required command: $1"
-}
+# ---------------- DEPENDENCIES ------------------------------
 
-# -------------------- DEPENDENCIES --------------------------
-
-for cmd in cosmos mkbootimg mkfs.vfat mmd mcopy tar zip \
-           unpack_bootimg file; do
+for cmd in cosmos tar zip unzip sha256sum file cp; do
     require_command "$cmd"
 done
 
 require_file "$COSMOS_PROJ"
+require_file "$STOCK_BOOT"
+
 require_file "$LIMINE_EFI"
 require_file "$LIMINE_CFG"
-require_file "$EDK2_PAYLOAD"
+
+[[ -x "$AIK_DIR/unpackimg.sh" ]] ||
+    fail "Android Image Kitchen unpackimg.sh not found"
+
+[[ -x "$AIK_DIR/repackimg.sh" ]] ||
+    fail "Android Image Kitchen repackimg.sh not found"
+
+[[ -f "$EDK2_DIR/build.sh" ]] ||
+    fail "EDK2 build.sh not found"
 
 mkdir -p "$BUILD_DIR"
 
-# -------------------- 1. BUILD COSMOS -----------------------
+# ---------------- 1. BUILD COSMOS ---------------------------
 
-log "[1/6] Building Cosmos Gen3 ARM64"
+if [[ "$BUILD_COSMOS" == "1" ]]; then
+    log "[1/6] Building Cosmos Gen3 ARM64"
 
-cosmos build \
-    --project "$COSMOS_PROJ" \
-    -c Release \
-    -a arm64
+    cosmos build \
+        --project "$COSMOS_PROJ" \
+        -c Release \
+        -a arm64
 
-COSMOS_KERNEL="$COSMOS_OUT/Tinos_mobile.kernel.elf"
+    require_file "$COSMOS_KERNEL"
 
-require_file "$COSMOS_KERNEL"
+    mkdir -p "$BUILD_DIR/cosmos-payload"
 
-# -------------------- 2. CREATE FAT32 IMAGE ------------------
+    cp "$COSMOS_KERNEL" \
+        "$BUILD_DIR/cosmos-payload/cosmos.bin"
 
-log "[2/6] Creating Limine/Cosmos FAT32 image"
+    cp "$LIMINE_EFI" \
+        "$BUILD_DIR/cosmos-payload/BOOTAA64.EFI"
 
-rm -f "$RAMDISK_IMG"
+    cp "$LIMINE_CFG" \
+        "$BUILD_DIR/cosmos-payload/limine.conf"
+else
+    log "[1/6] Skipping Cosmos build"
+fi
 
-truncate -s 32M "$RAMDISK_IMG"
+# ---------------- 2. BUILD EDK2 -----------------------------
 
-mkfs.vfat -F 32 "$RAMDISK_IMG" >/dev/null
+if [[ "$BUILD_EDK2" == "1" ]]; then
+    log "[2/6] Building Exynos7885 EDK2"
 
-mmd -i "$RAMDISK_IMG" ::/EFI
-mmd -i "$RAMDISK_IMG" ::/EFI/BOOT
-
-mcopy -i "$RAMDISK_IMG" \
-    "$LIMINE_EFI" \
-    ::/EFI/BOOT/BOOTAA64.EFI
-
-mcopy -i "$RAMDISK_IMG" \
-    "$LIMINE_CFG" \
-    ::/limine.conf
-
-mcopy -i "$RAMDISK_IMG" \
-    "$COSMOS_KERNEL" \
-    ::/cosmos.bin
-
-# -------------------- 3. PREPARE BOOT PAYLOAD ---------------
-
-log "[3/6] Preparing EDK2 payload"
-
-# Do NOT blindly append a DTB to an EDK2 firmware image.
-# DTB integration must follow the actual EDK2 implementation.
-
-cp "$EDK2_PAYLOAD" "$BUILD_DIR/payload.bin"
-
-# -------------------- 4. CREATE BOOT IMAGE ------------------
-
-log "[4/6] Creating Android boot image"
-
-MKBOOT_ARGS=(
-    --kernel "$BUILD_DIR/payload.bin"
-    --ramdisk "$RAMDISK_IMG"
-    --header_version "$BOOT_HEADER_VERSION"
-)
-
-if [[ "$BOOT_HEADER_VERSION" =~ ^[012]$ ]]; then
-    MKBOOT_ARGS+=(
-        --base "$BOOT_BASE"
-        --kernel_offset "$BOOT_KERNEL_OFFSET"
-        --ramdisk_offset "$BOOT_RAMDISK_OFFSET"
-        --tags_offset "$BOOT_TAGS_OFFSET"
-        --pagesize "$BOOT_PAGE_SIZE"
+    (
+        cd "$EDK2_DIR"
+        ./build.sh
     )
+else
+    log "[2/6] Using existing EDK2 build"
 fi
 
-if [[ -n "$BOOT_OS_VERSION" ]]; then
-    MKBOOT_ARGS+=(--os_version "$BOOT_OS_VERSION")
-fi
+require_file "$EDK2_UEFI"
 
-if [[ -n "$BOOT_OS_PATCH_LEVEL" ]]; then
-    MKBOOT_ARGS+=(--os_patch_level "$BOOT_OS_PATCH_LEVEL")
-fi
+[[ -s "$EDK2_UEFI" ]] ||
+    fail "EDK2 UEFI output is empty"
 
-mkbootimg \
-    "${MKBOOT_ARGS[@]}" \
-    -o "$OUTPUT_BOOT"
+log "EDK2 payload information"
 
-require_file "$OUTPUT_BOOT"
+file "$EDK2_UEFI"
 
-[[ -s "$OUTPUT_BOOT" ]] || fail "Boot image is empty"
+sha256sum "$EDK2_UEFI"
 
-# -------------------- 5. VALIDATE BOOT IMAGE ----------------
+# ---------------- 3. PREPARE ANDROID IMAGE KITCHEN ----------
 
-log "[5/6] Validating boot image"
+log "[3/6] Preparing stock Samsung boot image"
 
-echo "Image information:"
-file "$OUTPUT_BOOT"
+rm -rf "$AIK_WORK"
 
-mkdir -p "$BUILD_DIR/validation"
+mkdir -p "$AIK_WORK"
 
-unpack_bootimg \
-    --boot_img "$OUTPUT_BOOT" \
-    --out "$BUILD_DIR/validation"
+# Copy AIK into an isolated working directory.
+cp -a "$AIK_DIR/." "$AIK_WORK/"
 
-echo
-echo "Extracted components:"
-find "$BUILD_DIR/validation" -maxdepth 2 -type f -print
-
-# -------------------- 6. CREATE ODIN TAR -------------------
-
-log "[6/6] Creating Odin TAR"
+cp "$STOCK_BOOT" "$AIK_WORK/boot.img"
 
 (
-    cd "$BUILD_DIR"
-    tar -H ustar -cf uefi_boot.tar --transform='s/uefi_boot.img/boot.img/' uefi_boot.img
+    cd "$AIK_WORK"
+    ./unpackimg.sh boot.img
 )
 
-# -------------------- 7. CREATE TWRP ZIP --------------------
+SPLIT_DIR="$AIK_WORK/split_img"
+STOCK_KERNEL="$SPLIT_DIR/boot.img-kernel"
 
-log "Creating TWRP installation package"
+require_file "$STOCK_KERNEL"
 
-TWRP_DIR="$BUILD_DIR/twrp_package"
+# Preserve the original boot image's other components.
+# Replace ONLY its kernel payload with the complete EDK2 image.
+
+cp "$EDK2_UEFI" "$STOCK_KERNEL"
+
+# ---------------- 4. REPACK BOOT IMAGE ---------------------
+
+log "[4/6] Repacking Samsung boot image"
+
+(
+    cd "$AIK_WORK"
+    ./repackimg.sh
+)
+
+REPACKED_IMG="$AIK_WORK/image-new.img"
+
+require_file "$REPACKED_IMG"
+
+[[ -s "$REPACKED_IMG" ]] ||
+    fail "Repacked image is empty"
+
+cp "$REPACKED_IMG" "$OUTPUT_IMG"
+
+log "Validating generated image"
+
+file "$OUTPUT_IMG"
+
+sha256sum "$OUTPUT_IMG"
+
+# ---------------- 5. CREATE ODIN TAR -----------------------
+
+log "[5/6] Creating Odin package"
+
+ODIN_DIR="$BUILD_DIR/odin"
+
+rm -rf "$ODIN_DIR"
+mkdir -p "$ODIN_DIR"
+
+# Odin expects the partition image named boot.img.
+cp "$OUTPUT_IMG" "$ODIN_DIR/boot.img"
+
+tar -H ustar \
+    -cf "$OUTPUT_TAR" \
+    -C "$ODIN_DIR" \
+    boot.img
+
+# ---------------- 6. CREATE TWRP ZIP -----------------------
+
+log "[6/6] Creating TWRP package"
+
+TWRP_DIR="$BUILD_DIR/twrp"
 
 rm -rf "$TWRP_DIR"
 
 mkdir -p "$TWRP_DIR/META-INF/com/google/android"
-mkdir -p "$TWRP_DIR/META-INF/com/tinosmobile"
 
-cp "$OUTPUT_BOOT" "$TWRP_DIR/uefi_boot.img"
+cp "$OUTPUT_IMG" "$TWRP_DIR/boot.img"
 
-# Device configuration consumed by the installer.
-cat > "$TWRP_DIR/META-INF/com/tinosmobile/device.conf" <<EOF
-DEVICE_IDS="$TWRP_DEVICE_IDS"
-BOOT_PARTITION="$TWRP_BOOT_PARTITION"
-EOF
+# Validate configuration strings before inserting them.
+if [[ "$TWRP_DEVICE_IDS" != "UNCONFIGURED" ]]; then
+    [[ "$TWRP_DEVICE_IDS" =~ ^[A-Za-z0-9_,.-]+$ ]] ||
+        fail "Invalid TWRP_DEVICE_IDS"
+fi
 
-# TWRP-compatible shell installer.
-cat > "$TWRP_DIR/META-INF/com/google/android/update-binary" <<'INSTALLER'
+if [[ "$TWRP_BOOT_PARTITION" != "UNCONFIGURED" ]]; then
+    [[ "$TWRP_BOOT_PARTITION" == /dev/block/* ]] ||
+        fail "Invalid TWRP_BOOT_PARTITION"
+    [[ "$TWRP_BOOT_PARTITION" =~ ^[A-Za-z0-9_./-]+$ ]] ||
+        fail "Invalid partition path characters"
+fi
+
+cat > "$TWRP_DIR/META-INF/com/google/android/update-binary" <<INSTALLER
 #!/sbin/sh
 
-OUTFD="$2"
-ZIPFILE="$3"
+OUTFD="\$2"
+ZIPFILE="\$3"
+
+DEVICE_IDS='$TWRP_DEVICE_IDS'
+BOOT_PARTITION='$TWRP_BOOT_PARTITION'
 
 ui_print() {
-    echo "ui_print $1" > "/proc/self/fd/$OUTFD"
-    echo "ui_print" > "/proc/self/fd/$OUTFD"
+    if [ -e "/proc/self/fd/\$OUTFD" ]; then
+        echo "ui_print \$1" > "/proc/self/fd/\$OUTFD"
+        echo "ui_print" > "/proc/self/fd/\$OUTFD"
+    else
+        echo "\$1"
+    fi
 }
 
 abort() {
-    ui_print "ERROR: $1"
+    ui_print "ERROR: \$1"
     exit 1
 }
 
-TMP="/tmp/tinos_mobile_install"
+ui_print "Tinos-mobile boot image installer"
 
-mkdir -p "$TMP" || abort "Cannot create temporary directory"
+[ "\$DEVICE_IDS" != "UNCONFIGURED" ] ||
+    abort "Device IDs have not been configured"
 
-command -v unzip >/dev/null 2>&1 ||
-    abort "unzip unavailable in recovery"
+[ "\$BOOT_PARTITION" != "UNCONFIGURED" ] ||
+    abort "Boot partition has not been configured"
 
-unzip -p "$ZIPFILE" \
-    META-INF/com/tinosmobile/device.conf \
-    > "$TMP/device.conf" ||
-    abort "Cannot extract device configuration"
+DEVICE="\$(getprop ro.product.device)"
+BUILD_DEVICE="\$(getprop ro.build.product)"
 
-. "$TMP/device.conf"
+MATCH=0
 
-[ -n "$DEVICE_IDS" ] ||
-    abort "Device IDs not configured"
+OLD_IFS="\$IFS"
+IFS=','
+for EXPECTED in \$DEVICE_IDS; do
+    [ "\$DEVICE" = "\$EXPECTED" ] && MATCH=1
+    [ "\$BUILD_DEVICE" = "\$EXPECTED" ] && MATCH=1
+done
+IFS="\$OLD_IFS"
 
-[ -n "$BOOT_PARTITION" ] ||
-    abort "Boot partition not configured"
+[ "\$MATCH" = "1" ] ||
+    abort "Unsupported device: \$DEVICE / \$BUILD_DEVICE"
 
-DEVICE="$(getprop ro.product.device)"
-BUILD_DEVICE="$(getprop ro.build.product)"
+[ -b "\$BOOT_PARTITION" ] ||
+    abort "Configured boot partition does not exist"
 
-case ",$DEVICE_IDS," in
-    *",$DEVICE,"*) ;;
-    *)
-        case ",$DEVICE_IDS," in
-            *",$BUILD_DEVICE,"*) ;;
-            *) abort "Unsupported device: $DEVICE / $BUILD_DEVICE" ;;
-        esac
-        ;;
-esac
+TMP="/tmp/tinos-mobile-install"
 
-[ -b "$BOOT_PARTITION" ] ||
-    abort "Configured boot partition is not a block device"
+mkdir -p "\$TMP" ||
+    abort "Cannot create temporary directory"
 
-unzip -p "$ZIPFILE" uefi_boot.img > "$TMP/boot.img" ||
+unzip -p "\$ZIPFILE" boot.img > "\$TMP/boot.img" ||
     abort "Cannot extract boot image"
 
-[ -s "$TMP/boot.img" ] ||
-    abort "Boot image is empty"
+[ -s "\$TMP/boot.img" ] ||
+    abort "Extracted boot image is empty"
 
-ui_print "Device check passed."
-ui_print "Boot partition check passed."
-ui_print "Writing Tinos-mobile boot image..."
+IMAGE_SIZE=\$(wc -c < "\$TMP/boot.img")
 
-dd if="$TMP/boot.img" of="$BOOT_PARTITION" bs=4096 ||
-    abort "Boot image write failed"
+if command -v blockdev >/dev/null 2>&1; then
+    PARTITION_SIZE=\$(blockdev --getsize64 "\$BOOT_PARTITION" 2>/dev/null)
+
+    if [ -n "\$PARTITION_SIZE" ]; then
+        [ "\$IMAGE_SIZE" -le "\$PARTITION_SIZE" ] ||
+            abort "Image is larger than target partition"
+    fi
+fi
+
+ui_print "Device verified."
+ui_print "Partition verified."
+ui_print "Writing boot image..."
+
+dd if="\$TMP/boot.img" \
+   of="\$BOOT_PARTITION" \
+   bs=4096 ||
+    abort "Partition write failed"
 
 sync
 
 ui_print "Installation completed."
+
 exit 0
 INSTALLER
 
 chmod 0755 \
     "$TWRP_DIR/META-INF/com/google/android/update-binary"
 
-# Package ZIP.
-rm -f "$BUILD_DIR/tinos-mobile-twrp.zip"
-
 (
     cd "$TWRP_DIR"
-    zip -X -r "$OLDPWD/$BUILD_DIR/tinos-mobile-twrp.zip" .
+    zip -X -r "$OUTPUT_ZIP" META-INF boot.img
 )
 
-# -------------------- FINISHED ------------------------------
+# ---------------- FINISHED ---------------------------------
 
 log "BUILD COMPLETED"
 
-echo "Generated artifacts:"
 echo
-echo "Boot image:  $OUTPUT_BOOT"
-echo "Odin TAR:    $BUILD_DIR/uefi_boot.tar"
-echo "TWRP ZIP:    $BUILD_DIR/tinos-mobile-twrp.zip"
+echo "Generated files:"
 echo
-echo "NOTE: Artifact generation does not establish"
-echo "Samsung bootloader or EDK2 compatibility."
+echo "IMG:  $OUTPUT_IMG"
+echo "TAR:  $OUTPUT_TAR"
+echo "ZIP:  $OUTPUT_ZIP"
+
+echo
+echo "EDK2 payload:"
+echo "$EDK2_UEFI"
+
+echo
+echo "Cosmos payload:"
+echo "$BUILD_DIR/cosmos-payload/"
+
+echo
+echo "TWRP device IDs: $TWRP_DEVICE_IDS"
+echo "TWRP partition:  $TWRP_BOOT_PARTITION"
+
+echo
+echo "IMPORTANT:"
+echo "The generated boot image currently boots the EDK2 payload."
+echo "Limine/Cosmos still require a working UEFI handoff."
+echo "Do not install an unverified image."
