@@ -4,11 +4,11 @@ set -euo pipefail
 # --- 1. PATHS & CONFIGURATION ---
 COSMOS_PROJ="./Tinos_mobile.kernel/Tinos_mobile.kernel.csproj"
 COSMOS_OUT="./Tinos_mobile.kernel/output-arm64" # Adjust target framework/RID
-LIMINE_EFI="./staging/limine/BOOTAA64.EFI"
+LIMINE_EFI="./staging/BOOTAA64.EFI"
 LIMINE_CFG="./Tinos_mobile.kernel/Bootloader/limine.conf"
 
 EDK2_DIR="./edk2-exynos7885"
-EDK2_FD="$EDK2_DIR/workspace/Build/Exynos7885Pkg/RELEASE_GCC5/FV/EXYNOS7885PKG_UEFI.fd"
+EDK2_FD="./staging/UEFI.fd"
 STOCK_DTB="./stock_boot/boot.img-dtb" # Extracted once from your SM-A105FN boot.img
 
 BUILD_DIR="./build_artifacts"
@@ -32,7 +32,7 @@ mmd -i "$RAMDISK_IMG" ::/EFI
 mmd -i "$RAMDISK_IMG" ::/EFI/BOOT
 mcopy -i "$RAMDISK_IMG" "$LIMINE_EFI" ::/EFI/BOOT/BOOTAA64.EFI
 mcopy -i "$RAMDISK_IMG" "$LIMINE_CFG" ::/limine.conf
-mcopy -i "$RAMDISK_IMG" "$COSMOS_OUT/Tinos_mobile.kernel.bin" ::/cosmos.bin # Match path in limine.conf
+mcopy -i "$RAMDISK_IMG" "$COSMOS_OUT/Tinos_mobile.kernel.elf" ::/cosmos.bin # Match path in limine.conf
 
 # --- 4. APPEND DTB TO EDK2 PAYLOAD ---
 echo "[3/4] Preparing EDK2 kernel payload..."
