@@ -19,7 +19,7 @@ mkdir -p "$BUILD_DIR"
 
 # --- 2. BUILD COSMOS GEN3 (ARM64) ---
 echo "[1/4] Building Cosmos gen3 kernel..."
-cosmos build --project "$COSMOS_PROJ"  -c Release 
+cosmos build --project "$COSMOS_PROJ"  -c Release -a arm64
 
 # --- 3. CREATE FAT32 RAMDISK (NO SUDO NEEDED) ---
 echo "[2/4] Packing Limine + Cosmos into FAT32 RAM disk..."
