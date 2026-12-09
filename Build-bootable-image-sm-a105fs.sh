@@ -179,7 +179,7 @@ log "[4/6] Repacking Samsung boot image"
     ./repackimg.sh
 )
 
-REPACKED_IMG="$AIK_WORK/image-new.img"
+REPACKED_IMG="$AIK_WORK/unsigned-new.img"
 
 require_file "$REPACKED_IMG"
 
