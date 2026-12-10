@@ -21,7 +21,10 @@ COSMOS_PROJ="$ROOT_DIR/Tinos_mobile.kernel/Tinos_mobile.kernel.csproj"
 COSMOS_OUT="${COSMOS_OUT:-$ROOT_DIR/Tinos_mobile.kernel/output-arm64}"
 
 EDK2_DIR="$ROOT_DIR/edk2-exynos7885"
-EDK2_PATCH="$ROOT_DIR/patches/edk2-exynos7885/001-embedded-cosmos-boot.patch"
+EDK2_PATCHES=(
+    "$ROOT_DIR/patches/edk2-exynos7885/001-embedded-cosmos-boot.patch"
+    "$ROOT_DIR/patches/edk2-exynos7885/002-gicv2-acpi-madt.patch"
+)
 EDK2_UEFI="$EDK2_DIR/workspace/UEFI"
 EDK2_FD="$EDK2_DIR/workspace/Build/EXYNOS7885Pkg/DEBUG_GCC5/FV/EXYNOS7885PKG_UEFI.fd"
 
@@ -159,27 +162,39 @@ mcopy -i "$COSMOS_FAT_IMAGE" \
 if [[ "$BUILD_EDK2" == "1" ]]; then
     log "[2/6] Building Exynos7885 EDK2"
 
-    EDK2_PATCH_APPLIED=0
-    if ! git -C "$EDK2_DIR" apply --reverse --check "$EDK2_PATCH" >/dev/null 2>&1; then
-        git -C "$EDK2_DIR" apply --check "$EDK2_PATCH" ||
-            fail "EDK2 patch does not apply cleanly: $EDK2_PATCH"
-        git -C "$EDK2_DIR" apply "$EDK2_PATCH" ||
-            fail "Failed to apply EDK2 patch: $EDK2_PATCH"
-        EDK2_PATCH_APPLIED=1
-        trap 'if [[ "$EDK2_PATCH_APPLIED" == "1" ]]; then git -C "$EDK2_DIR" apply --reverse "$EDK2_PATCH" || echo "ERROR: Failed to restore EDK2 patch state" >&2; fi' EXIT
-    fi
+    EDK2_PATCHES_APPLIED=()
+    restore_edk2_patches() {
+        local index
+        for ((index=${#EDK2_PATCHES_APPLIED[@]} - 1; index >= 0; index--)); do
+            git -C "$EDK2_DIR" apply --reverse "${EDK2_PATCHES_APPLIED[$index]}" || {
+                echo "ERROR: Failed to restore EDK2 patch state" >&2
+                return 1
+            }
+        done
+    }
+
+    trap 'restore_edk2_patches' EXIT
+
+    for patch in "${EDK2_PATCHES[@]}"; do
+        if git -C "$EDK2_DIR" apply --reverse --check "$patch" >/dev/null 2>&1; then
+            continue
+        fi
+
+        git -C "$EDK2_DIR" apply --check "$patch" ||
+            fail "EDK2 patch does not apply cleanly: $patch"
+        git -C "$EDK2_DIR" apply "$patch" ||
+            fail "Failed to apply EDK2 patch: $patch"
+        EDK2_PATCHES_APPLIED+=("$patch")
+    done
 
     (
         cd "$EDK2_DIR"
         ./build.sh
     )
 
-    if [[ "$EDK2_PATCH_APPLIED" == "1" ]]; then
-        git -C "$EDK2_DIR" apply --reverse "$EDK2_PATCH" ||
-            fail "Failed to restore EDK2 source after build"
-        EDK2_PATCH_APPLIED=0
-        trap - EXIT
-    fi
+    restore_edk2_patches
+    EDK2_PATCHES_APPLIED=()
+    trap - EXIT
 else
     log "[2/6] Using existing EDK2 build"
 fi

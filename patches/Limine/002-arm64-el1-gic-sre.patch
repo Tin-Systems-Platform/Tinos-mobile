@@ -1,0 +1,28 @@
+diff --git a/common/protos/limine.c b/common/protos/limine.c
+--- a/common/protos/limine.c
++++ b/common/protos/limine.c
+@@ -2316,6 +2316,24 @@ FEAT_END
+                      make_ttbr(pagemap, 1),
+                      direct_map_offset);
+     } else {
++        if (drop_to_el1) {
++            uint64_t pfr0;
++            asm volatile ("mrs %0, id_aa64pfr0_el1" : "=r"(pfr0));
++
++            if (((pfr0 >> 24) & 0xf) != 0) {
++                uint64_t sre = 0xf;
++                asm volatile ("msr icc_sre_el2, %0\n\tisb" :: "r"(sre) : "memory");
++                asm volatile ("mrs %0, icc_sre_el2" : "=r"(sre));
++
++                if ((sre & 0x9) != 0x9) {
++                    panic(true, "limine: EL2 did not enable GIC system registers for EL1");
++                }
++
++                asm volatile ("msr ich_hcr_el2, xzr" ::: "memory");
++                print("limine: enabled GIC system registers for EL1\n");
++            }
++        }
++
+         enter_in_el1(entry_point, reported_stack, LIMINE_SCTLR, LIMINE_MAIR(fb_attr), LIMINE_TCR(tsz, pa, ds),
+                      make_ttbr(pagemap, 0),
+                      make_ttbr(pagemap, 1),

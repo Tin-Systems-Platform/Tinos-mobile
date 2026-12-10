@@ -14,7 +14,10 @@ EDK2_EXYNOS_REPO="$ROOT_DIR/edk2-exynos7885"
 EDK2_REPO="$ROOT_DIR/edk2"
 EDK2_PLATFORMS_REPO="$ROOT_DIR/edk2-platforms"
 LIMINE_REPO="$ROOT_DIR/Limine"
-LIMINE_PATCH="$ROOT_DIR/patches/Limine/001-cosmos-aarch64-identity-map.patch"
+LIMINE_PATCHES=(
+    "$ROOT_DIR/patches/Limine/001-cosmos-aarch64-identity-map.patch"
+    "$ROOT_DIR/patches/Limine/002-arm64-el1-gic-sre.patch"
+)
 
 mkdir -p "$STAGING_DIR"
 
@@ -119,19 +122,34 @@ echo "EDK2 firmware staged successfully."
 
 echo "=== [2/2] Compiling Limine ARM64 UEFI Bootloader ==="
 
-LIMINE_PATCH_APPLIED=0
-if ! git -C "$LIMINE_REPO" apply --reverse --check "$LIMINE_PATCH" >/dev/null 2>&1; then
-    git -C "$LIMINE_REPO" apply --check "$LIMINE_PATCH" || {
-        echo "ERROR: Limine compatibility patch does not apply cleanly."
+LIMINE_PATCHES_APPLIED=()
+restore_limine_patches() {
+    local index
+    for ((index=${#LIMINE_PATCHES_APPLIED[@]} - 1; index >= 0; index--)); do
+        git -C "$LIMINE_REPO" apply --reverse "${LIMINE_PATCHES_APPLIED[$index]}" || {
+            echo "ERROR: Failed to restore Limine source after build." >&2
+            return 1
+        }
+    done
+}
+
+trap 'restore_limine_patches' EXIT
+
+for patch in "${LIMINE_PATCHES[@]}"; do
+    if git -C "$LIMINE_REPO" apply --reverse --check "$patch" >/dev/null 2>&1; then
+        continue
+    fi
+
+    git -C "$LIMINE_REPO" apply --check "$patch" || {
+        echo "ERROR: Limine patch does not apply cleanly: $patch"
         exit 1
     }
-    git -C "$LIMINE_REPO" apply "$LIMINE_PATCH" || {
-        echo "ERROR: Failed to apply Limine compatibility patch."
+    git -C "$LIMINE_REPO" apply "$patch" || {
+        echo "ERROR: Failed to apply Limine patch: $patch"
         exit 1
     }
-    LIMINE_PATCH_APPLIED=1
-    trap 'if [[ "$LIMINE_PATCH_APPLIED" == "1" ]]; then git -C "$LIMINE_REPO" apply --reverse "$LIMINE_PATCH" || echo "ERROR: Failed to restore Limine source after build." >&2; fi' EXIT
-fi
+    LIMINE_PATCHES_APPLIED+=("$patch")
+done
 
 pushd "$LIMINE_REPO" >/dev/null
 
@@ -150,12 +168,9 @@ cp bin/BOOTAA64.EFI "$STAGING_DIR/BOOTAA64.EFI"
 
 popd >/dev/null
 
-if [[ "$LIMINE_PATCH_APPLIED" == "1" ]]; then
-    git -C "$LIMINE_REPO" apply --reverse "$LIMINE_PATCH" || {
-        echo "ERROR: Failed to restore Limine source after build."
-        exit 1
-    }
-    LIMINE_PATCH_APPLIED=0
+if ((${#LIMINE_PATCHES_APPLIED[@]} > 0)); then
+    restore_limine_patches
+    LIMINE_PATCHES_APPLIED=()
     trap - EXIT
 fi
 

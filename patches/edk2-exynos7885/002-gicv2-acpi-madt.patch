@@ -1,0 +1,45 @@
+diff --git a/EXYNOS7885Pkg/AcpiTables/AcpiTables.inf b/EXYNOS7885Pkg/AcpiTables/AcpiTables.inf
+index ce2f6e7..c6e94fd 100644
+--- a/EXYNOS7885Pkg/AcpiTables/AcpiTables.inf
++++ b/EXYNOS7885Pkg/AcpiTables/AcpiTables.inf
+@@ -42,7 +42,6 @@
+   gArmPlatformTokenSpaceGuid.PcdCoreCount
+   gArmTokenSpaceGuid.PcdGicDistributorBase
+   gArmTokenSpaceGuid.PcdGicInterruptInterfaceBase
+-  gArmTokenSpaceGuid.PcdGicRedistributorsBase
+ 
+   gArmTokenSpaceGuid.PcdArmArchTimerSecIntrNum
+   gArmTokenSpaceGuid.PcdArmArchTimerIntrNum
+diff --git a/EXYNOS7885Pkg/AcpiTables/Madt.aslc b/EXYNOS7885Pkg/AcpiTables/Madt.aslc
+index efcc3ed..1e31374 100644
+--- a/EXYNOS7885Pkg/AcpiTables/Madt.aslc
++++ b/EXYNOS7885Pkg/AcpiTables/Madt.aslc
+@@ -74,7 +74,6 @@
+ #if 0
+     EFI_ACPI_6_0_GIC_MSI_FRAME_STRUCTURE                  MsiFrame;
+ #endif
+-    EFI_ACPI_6_1_GICR_STRUCTURE                           Gicr;
+   } MULTIPLE_APIC_DESCRIPTION_TABLE;
+ 
+   #pragma pack ()
+@@ -124,19 +123,11 @@
+ #endif
+     },
+     // Format: EFI_ACPI_6_0_GIC_DISTRIBUTOR_INIT(GicDistHwId, GicDistBase, GicDistVector, GicVersion)
+-    EFI_ACPI_6_0_GIC_DISTRIBUTOR_INIT(0, FixedPcdGet64 (PcdGicDistributorBase), 0, 3),
++    EFI_ACPI_6_0_GIC_DISTRIBUTOR_INIT(0, FixedPcdGet64 (PcdGicDistributorBase), 0, 2),
+     // Format: EFI_ACPI_6_0_GIC_MSI_FRAME_INIT(GicMsiFrameId, PhysicalBaseAddress, Flags, SPICount, SPIBase)
+ #if 0
+     EFI_ACPI_6_0_GIC_MSI_FRAME_INIT(0, ARM_JUNO_GIV2M_MSI_BASE, 0, ARM_JUNO_GIV2M_MSI_SPI_COUNT, ARM_JUNO_GIV2M_MSI_SPI_BASE)
+ #endif
+-    /* GIC Redistributor */
+-    {
+-      EFI_ACPI_6_1_GICR,                         // UINT8 Type
+-      sizeof(EFI_ACPI_6_1_GICR_STRUCTURE),       // UINT8 Length
+-      EFI_ACPI_RESERVED_WORD,                    // UINT16 Reserved
+-      FixedPcdGet64 (PcdGicRedistributorsBase),  // UINT64 DiscoveryRangeBaseAddress
+-      0x00100000,                                // UINT32 DiscoveryRangeLength
+-    }
+   };
+ #endif
+ 
