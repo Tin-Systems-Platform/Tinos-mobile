@@ -1,0 +1,52 @@
+diff --git a/src/Cosmos.Kernel.Core.ARM64/Cpu/ARM64InterruptController.cs b/src/Cosmos.Kernel.Core.ARM64/Cpu/ARM64InterruptController.cs
+index c12a842ca..a8953e7ee 100644
+--- a/src/Cosmos.Kernel.Core.ARM64/Cpu/ARM64InterruptController.cs
++++ b/src/Cosmos.Kernel.Core.ARM64/Cpu/ARM64InterruptController.cs
+@@ -288,13 +288,13 @@ internal class ARM64InterruptController : IInterruptController
+                 }
+             }
+ 
+-            HandleFatalException(ctx.interrupt, ctx.cpu_flags, ctx.fault_address);
++            HandleFatalException(ctx.interrupt, ctx.cpu_flags, ctx.fault_address, ctx.elr, ctx.spsr);
+             return;
+         }
+ 
+         // FIQ or SError - log and halt
+         Serial.Write("[INT] Unexpected exception type: ", ctx.interrupt, "\n");
+-        HandleFatalException(ctx.interrupt, ctx.cpu_flags, ctx.fault_address);
++        HandleFatalException(ctx.interrupt, ctx.cpu_flags, ctx.fault_address, ctx.elr, ctx.spsr);
+     }
+ 
+     /// <summary>
+@@ -333,7 +333,7 @@ internal class ARM64InterruptController : IInterruptController
+         }
+     }
+ 
+-    private static void HandleFatalException(ulong interrupt, ulong cpuFlags, ulong faultAddress)
++    private static void HandleFatalException(ulong interrupt, ulong cpuFlags, ulong faultAddress, ulong elr, ulong spsr)
+     {
+         // Decode ESR_EL1 to get exception class.
+         uint ec = (uint)(cpuFlags >> EsrEcShift) & EsrEcMask;
+@@ -344,9 +344,20 @@ internal class ARM64InterruptController : IInterruptController
+         Serial.Write(" (EC=0x");
+         Serial.WriteHex(ec);
+         Serial.Write(")\n");
+-        Serial.Write("[INT] FAR_EL1: 0x");
+-        Serial.WriteHex(faultAddress);
++        Serial.Write("[INT] ELR_EL1: 0x");
++        Serial.WriteHex(elr);
+         Serial.Write("\n");
++        Serial.Write("[INT] SPSR_EL1: 0x");
++        Serial.WriteHex(spsr);
++        Serial.Write("\n");
++
++        if (ec == EcInstrAbortLowerEl || ec == EcInstrAbortCurrentEl
++            || ec == EcDataAbortLowerEl || ec == EcDataAbortCurrentEl)
++        {
++            Serial.Write("[INT] FAR_EL1: 0x");
++            Serial.WriteHex(faultAddress);
++            Serial.Write("\n");
++        }
+ 
+         switch (ec)
+         {

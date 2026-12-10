@@ -18,6 +18,10 @@
 	  <PackageReference Include="Cosmos.Kernel.HAL" Version="3.0.100" />
   </ItemGroup>
   <ItemGroup>
+    <AsmSearchPath Include="$(MSBuildProjectDirectory)/Bootloader/arm64-src"
+                   Condition="$(RuntimeIdentifier.EndsWith('-arm64'))" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Tinos_mobile.Applications\Tinos_mobile.Applications.csproj" />
     <ProjectReference Include="..\Tinos_mobile.arm64\Tinos_mobile.arm64.csproj" />
     <ProjectReference Include="..\Tinos_mobile.common\Tinos_mobile.common.csproj" />

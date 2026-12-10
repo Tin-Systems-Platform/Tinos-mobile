@@ -14,6 +14,7 @@ EDK2_EXYNOS_REPO="$ROOT_DIR/edk2-exynos7885"
 EDK2_REPO="$ROOT_DIR/edk2"
 EDK2_PLATFORMS_REPO="$ROOT_DIR/edk2-platforms"
 LIMINE_REPO="$ROOT_DIR/Limine"
+LIMINE_PATCH="$ROOT_DIR/patches/Limine/001-cosmos-aarch64-identity-map.patch"
 
 mkdir -p "$STAGING_DIR"
 
@@ -118,6 +119,20 @@ echo "EDK2 firmware staged successfully."
 
 echo "=== [2/2] Compiling Limine ARM64 UEFI Bootloader ==="
 
+LIMINE_PATCH_APPLIED=0
+if ! git -C "$LIMINE_REPO" apply --reverse --check "$LIMINE_PATCH" >/dev/null 2>&1; then
+    git -C "$LIMINE_REPO" apply --check "$LIMINE_PATCH" || {
+        echo "ERROR: Limine compatibility patch does not apply cleanly."
+        exit 1
+    }
+    git -C "$LIMINE_REPO" apply "$LIMINE_PATCH" || {
+        echo "ERROR: Failed to apply Limine compatibility patch."
+        exit 1
+    }
+    LIMINE_PATCH_APPLIED=1
+    trap 'if [[ "$LIMINE_PATCH_APPLIED" == "1" ]]; then git -C "$LIMINE_REPO" apply --reverse "$LIMINE_PATCH" || echo "ERROR: Failed to restore Limine source after build." >&2; fi' EXIT
+fi
+
 pushd "$LIMINE_REPO" >/dev/null
 
 ./bootstrap
@@ -134,6 +149,15 @@ fi
 cp bin/BOOTAA64.EFI "$STAGING_DIR/BOOTAA64.EFI"
 
 popd >/dev/null
+
+if [[ "$LIMINE_PATCH_APPLIED" == "1" ]]; then
+    git -C "$LIMINE_REPO" apply --reverse "$LIMINE_PATCH" || {
+        echo "ERROR: Failed to restore Limine source after build."
+        exit 1
+    }
+    LIMINE_PATCH_APPLIED=0
+    trap - EXIT
+fi
 
 
 echo

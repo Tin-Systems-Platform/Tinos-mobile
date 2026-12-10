@@ -1,0 +1,279 @@
+diff --git a/EXYNOS7885Pkg/EXYNOS7885Pkg.dsc b/EXYNOS7885Pkg/EXYNOS7885Pkg.dsc
+index b02ee3c..6cef488 100644
+--- a/EXYNOS7885Pkg/EXYNOS7885Pkg.dsc
++++ b/EXYNOS7885Pkg/EXYNOS7885Pkg.dsc
+@@ -234,6 +234,7 @@
+   # FAT filesystem + GPT/MBR partitioning
+   #
+   MdeModulePkg/Universal/Disk/DiskIoDxe/DiskIoDxe.inf
++  MdeModulePkg/Universal/Disk/RamDiskDxe/RamDiskDxe.inf
+   MdeModulePkg/Universal/Disk/PartitionDxe/PartitionDxe.inf
+   MdeModulePkg/Universal/Disk/UnicodeCollation/EnglishDxe/EnglishDxe.inf
+   FatPkg/EnhancedFatDxe/Fat.inf
+diff --git a/EXYNOS7885Pkg/EXYNOS7885Pkg.fdf b/EXYNOS7885Pkg/EXYNOS7885Pkg.fdf
+index de881a7..719f2b2 100644
+--- a/EXYNOS7885Pkg/EXYNOS7885Pkg.fdf
++++ b/EXYNOS7885Pkg/EXYNOS7885Pkg.fdf
+@@ -164,6 +164,7 @@ READ_LOCK_STATUS   = TRUE
+   # FAT filesystem + GPT/MBR partitioning
+   #
+   INF MdeModulePkg/Universal/Disk/DiskIoDxe/DiskIoDxe.inf
++  INF MdeModulePkg/Universal/Disk/RamDiskDxe/RamDiskDxe.inf
+   INF MdeModulePkg/Universal/Disk/PartitionDxe/PartitionDxe.inf
+   INF FatPkg/EnhancedFatDxe/Fat.inf
+   INF MdeModulePkg/Universal/Disk/UnicodeCollation/EnglishDxe/EnglishDxe.inf
+diff --git a/EXYNOS7885Pkg/Include/Configuration/DeviceMemoryMap.h b/EXYNOS7885Pkg/Include/Configuration/DeviceMemoryMap.h
+index 08c1c5b..ced6f64 100644
+--- a/EXYNOS7885Pkg/Include/Configuration/DeviceMemoryMap.h
++++ b/EXYNOS7885Pkg/Include/Configuration/DeviceMemoryMap.h
+@@ -69,7 +69,8 @@ static ARM_MEMORY_REGION_DESCRIPTOR_EX gDeviceMemoryDescriptorEx[] = {
+     {"CPU Vectors",       0x80C40000, 0x00010000, AddMem, SYS_MEM, SYS_MEM_CAP,  BsCode, WRITE_BACK},
+     {"HLOS 1",            0x80C50000, 0x0F3B0000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK},
+     {"UEFI FD",           0x90000000, 0x00200000, AddMem, SYS_MEM, SYS_MEM_CAP, BsCode, WRITE_BACK},
+-    {"HLOS 1.5",          0x90200000, 0x2BA00000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK},
++    {"Cosmos FAT",        0x90200000, 0x01000000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},
++    {"HLOS 1.5",          0x91200000, 0x2AA00000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK},
+     /*Memory hole 0xbbc00000 -> 0xc0000000*/
+     {"HLOS 3",            0xc0000000, 0x2C000000, AddMem, SYS_MEM, SYS_MEM_CAP,  Conv,   WRITE_BACK},
+     {"Display Reserved",  0xec000000, 0x00800000, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_THROUGH_XN},
+diff --git a/EXYNOS7885Pkg/Library/PlatformBootManagerLib/PlatformBm.c b/EXYNOS7885Pkg/Library/PlatformBootManagerLib/PlatformBm.c
+index 1bc8f27..36c555f 100644
+--- a/EXYNOS7885Pkg/Library/PlatformBootManagerLib/PlatformBm.c
++++ b/EXYNOS7885Pkg/Library/PlatformBootManagerLib/PlatformBm.c
+@@ -29,14 +29,20 @@
+ #include <Protocol/EsrtManagement.h>
+ #include <Protocol/GraphicsOutput.h>
+ #include <Protocol/LoadedImage.h>
++#include <Protocol/RamDisk.h>
+ #include <Guid/EventGroup.h>
++#include <Guid/GlobalVariable.h>
+ #include <Guid/TtyTerm.h>
+ #include <Configuration/BootDevices.h>
+ 
+ #include "PlatformBm.h"
+ 
++#define COSMOS_RAMDISK_SIZE  0x01000000
++
+ #define DP_NODE_LEN(Type) { (UINT8)sizeof (Type), (UINT8)(sizeof (Type) >> 8) }
+ 
++STATIC EFI_DEVICE_PATH_PROTOCOL *mCosmosRamDiskDevicePath;
++
+ #pragma pack (1)
+ typedef struct {
+   VENDOR_DEVICE_PATH         SerialDxe;
+@@ -441,6 +447,154 @@ PlatformRegisterOptionsAndKeys (
+   );
+ }
+ 
++STATIC
++EFI_STATUS
++PlatformRegisterCosmosRamDisk (
++  VOID
++  )
++{
++  EFI_STATUS              Status;
++  EFI_RAM_DISK_PROTOCOL   *RamDisk;
++  EFI_DEVICE_PATH_PROTOCOL  *DevicePath;
++  EFI_PHYSICAL_ADDRESS    RamDiskBase;
++  volatile UINT8          *RamDiskImage;
++
++  Status = gBS->LocateProtocol (
++                  &gEfiRamDiskProtocolGuid,
++                  NULL,
++                  (VOID **)&RamDisk
++                  );
++  if (EFI_ERROR (Status)) {
++    DEBUG ((DEBUG_ERROR, "Cosmos RAM disk protocol unavailable: %r\n", Status));
++    return Status;
++  }
++
++  RamDiskBase = FixedPcdGet64 (PcdFdBaseAddress) +
++                FixedPcdGet32 (PcdFdSize);
++  RamDiskImage = (volatile UINT8 *)(UINTN)RamDiskBase;
++  if ((RamDiskImage[510] != 0x55) || (RamDiskImage[511] != 0xAA)) {
++    DEBUG ((DEBUG_WARN, "Cosmos FAT volume is not present after the firmware image\n"));
++    return EFI_NOT_FOUND;
++  }
++
++  Status = RamDisk->Register (
++                      RamDiskBase,
++                      COSMOS_RAMDISK_SIZE,
++                      &gEfiVirtualDiskGuid,
++                      NULL,
++                      &DevicePath
++                      );
++  if (EFI_ERROR (Status)) {
++    DEBUG ((DEBUG_ERROR, "Failed to register Cosmos RAM disk: %r\n", Status));
++    return Status;
++  }
++
++  mCosmosRamDiskDevicePath = DevicePath;
++  DEBUG ((DEBUG_INFO, "Registered embedded Cosmos FAT volume\n"));
++  return EFI_SUCCESS;
++}
++
++STATIC
++EFI_STATUS
++PlatformSetCosmosBootNext (
++  VOID
++  )
++{
++  EFI_STATUS                       Status;
++  EFI_BOOT_MANAGER_LOAD_OPTION     BootOption;
++  EFI_BOOT_MANAGER_LOAD_OPTION     *BootOptions;
++  UINTN                            BootOptionCount;
++  INTN                             OptionIndex;
++  UINT16                           BootNext;
++
++  Status = EfiBootManagerInitializeLoadOption (
++             &BootOption,
++             LoadOptionNumberUnassigned,
++             LoadOptionTypeBoot,
++             LOAD_OPTION_ACTIVE,
++             L"Cosmos Limine",
++             mCosmosRamDiskDevicePath,
++             NULL,
++             0
++             );
++  if (EFI_ERROR (Status)) {
++    DEBUG ((DEBUG_ERROR, "Failed to initialize Cosmos boot option: %r\n", Status));
++    return Status;
++  }
++
++  BootOptions = EfiBootManagerGetLoadOptions (&BootOptionCount, LoadOptionTypeBoot);
++  if ((BootOptions == NULL) && (BootOptionCount > 0)) {
++    DEBUG ((DEBUG_ERROR, "Unable to enumerate UEFI boot options\n"));
++    EfiBootManagerFreeLoadOption (&BootOption);
++    return EFI_OUT_OF_RESOURCES;
++  }
++
++  OptionIndex = EfiBootManagerFindLoadOption (
++                  &BootOption,
++                  BootOptions,
++                  BootOptionCount
++                  );
++
++  if (OptionIndex == -1) {
++    EfiBootManagerFreeLoadOptions (BootOptions, BootOptionCount);
++    Status = EfiBootManagerAddLoadOptionVariable (&BootOption, 0);
++    if (EFI_ERROR (Status)) {
++      DEBUG ((DEBUG_ERROR, "Failed to save Cosmos boot option: %r\n", Status));
++      EfiBootManagerFreeLoadOption (&BootOption);
++      return Status;
++    }
++
++    BootOptions = EfiBootManagerGetLoadOptions (&BootOptionCount, LoadOptionTypeBoot);
++    if ((BootOptions == NULL) && (BootOptionCount > 0)) {
++      DEBUG ((DEBUG_ERROR, "Unable to enumerate the Cosmos boot option\n"));
++      EfiBootManagerFreeLoadOption (&BootOption);
++      return EFI_OUT_OF_RESOURCES;
++    }
++
++    OptionIndex = EfiBootManagerFindLoadOption (
++                    &BootOption,
++                    BootOptions,
++                    BootOptionCount
++                    );
++  }
++
++  if (OptionIndex == -1) {
++    DEBUG ((DEBUG_ERROR, "Cosmos boot option was not found after registration\n"));
++    EfiBootManagerFreeLoadOptions (BootOptions, BootOptionCount);
++    EfiBootManagerFreeLoadOption (&BootOption);
++    return EFI_NOT_FOUND;
++  }
++
++  if (BootOptions[OptionIndex].OptionNumber > MAX_UINT16) {
++    DEBUG ((DEBUG_ERROR, "Cosmos boot option number exceeds the BootNext range\n"));
++    EfiBootManagerFreeLoadOptions (BootOptions, BootOptionCount);
++    EfiBootManagerFreeLoadOption (&BootOption);
++    return EFI_BAD_BUFFER_SIZE;
++  }
++
++  BootNext = (UINT16)BootOptions[OptionIndex].OptionNumber;
++  EfiBootManagerFreeLoadOptions (BootOptions, BootOptionCount);
++
++  Status = gRT->SetVariable (
++                  L"BootNext",
++                  &gEfiGlobalVariableGuid,
++                  EFI_VARIABLE_NON_VOLATILE |
++                  EFI_VARIABLE_BOOTSERVICE_ACCESS |
++                  EFI_VARIABLE_RUNTIME_ACCESS,
++                  sizeof (BootNext),
++                  &BootNext
++                  );
++  EfiBootManagerFreeLoadOption (&BootOption);
++  if (EFI_ERROR (Status)) {
++    DEBUG ((DEBUG_ERROR, "Failed to set Cosmos BootNext: %r\n", Status));
++    return Status;
++  }
++
++  DEBUG ((DEBUG_INFO, "Set Cosmos Limine as the next boot option\n"));
++  return EFI_SUCCESS;
++}
++
++
+ STATIC
+ VOID
+ PlatformRegisterSetupKey(
+@@ -573,6 +727,11 @@ PlatformBootManagerAfterConsole (
+   //
+   Status = BootLogoEnableLogo ();
+ 
++  //
++  // Expose the FAT volume appended after the firmware as a UEFI disk.
++  //
++  PlatformRegisterCosmosRamDisk ();
++
+   //
+   // Connect the rest of the devices.
+   //
+@@ -593,6 +752,10 @@ PlatformBootManagerAfterConsole (
+   EfiBootManagerRefreshAllBootOption ();
+ 
+   PlatformRegisterOptionsAndKeys ();
++
++  if (mCosmosRamDiskDevicePath != NULL) {
++    PlatformSetCosmosBootNext ();
++  }
+ }
+ 
+ /**
+diff --git a/EXYNOS7885Pkg/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf b/EXYNOS7885Pkg/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
+index 694930f..b33cb38 100644
+--- a/EXYNOS7885Pkg/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
++++ b/EXYNOS7885Pkg/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
+@@ -36,6 +36,7 @@
+   PlatformBm.c
+ 
+ [Packages]
++  ArmPkg/ArmPkg.dec
+   MdeModulePkg/MdeModulePkg.dec
+   MdePkg/MdePkg.dec
+   ShellPkg/ShellPkg.dec
+@@ -61,6 +62,8 @@
+   UefiLib
+ 
+ [FixedPcd]
++  gArmTokenSpaceGuid.PcdFdBaseAddress
++  gArmTokenSpaceGuid.PcdFdSize
+   gEfiMdePkgTokenSpaceGuid.PcdUartDefaultBaudRate
+   gEfiMdePkgTokenSpaceGuid.PcdUartDefaultDataBits
+   gEfiMdePkgTokenSpaceGuid.PcdUartDefaultParity
+@@ -75,13 +78,16 @@
+   gEfiFileSystemInfoGuid
+   gEfiFileSystemVolumeLabelInfoIdGuid
+   gEfiEndOfDxeEventGroupGuid
++  gEfiGlobalVariableGuid
+   gEfiTtyTermGuid
++  gEfiVirtualDiskGuid
+   gUefiShellFileGuid
+ 
+ [Protocols]
+   gEfiDevicePathProtocolGuid
+   gEfiGraphicsOutputProtocolGuid
+   gEfiLoadedImageProtocolGuid
++  gEfiRamDiskProtocolGuid
+   gEfiSimpleFileSystemProtocolGuid
+   gEsrtManagementProtocolGuid
+   gEfiUsb2HcProtocolGuid

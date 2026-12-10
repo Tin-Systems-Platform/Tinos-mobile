@@ -8,6 +8,7 @@ set -Eeuo pipefail
 #   build_artifacts/uefi_boot.img
 #   build_artifacts/uefi_boot.tar
 #   build_artifacts/tinos-mobile-twrp.zip
+#   build_artifacts/cosmos-payload.fat
 #
 # Uses the original Samsung boot image as its base.
 # ============================================================
@@ -17,26 +18,32 @@ set -Eeuo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 COSMOS_PROJ="$ROOT_DIR/Tinos_mobile.kernel/Tinos_mobile.kernel.csproj"
-COSMOS_OUT="$ROOT_DIR/Tinos_mobile.kernel/output-arm64"
+COSMOS_OUT="${COSMOS_OUT:-$ROOT_DIR/Tinos_mobile.kernel/output-arm64}"
 
 EDK2_DIR="$ROOT_DIR/edk2-exynos7885"
+EDK2_PATCH="$ROOT_DIR/patches/edk2-exynos7885/001-embedded-cosmos-boot.patch"
 EDK2_UEFI="$EDK2_DIR/workspace/UEFI"
+EDK2_FD="$EDK2_DIR/workspace/Build/EXYNOS7885Pkg/DEBUG_GCC5/FV/EXYNOS7885PKG_UEFI.fd"
 
 STOCK_BOOT="$ROOT_DIR/stock_boot/boot.img"
 
 LIMINE_EFI="$ROOT_DIR/staging/BOOTAA64.EFI"
+LIMINE_BUILD_EFI="$ROOT_DIR/Limine/bin/BOOTAA64.EFI"
 LIMINE_CFG="$ROOT_DIR/Tinos_mobile.kernel/Bootloader/limine.conf"
 
 AIK_DIR="${AIK_DIR:-$ROOT_DIR/Android-Image-Kitchen}"
 
-BUILD_DIR="$ROOT_DIR/build_artifacts"
+BUILD_DIR="${BUILD_DIR:-$ROOT_DIR/build_artifacts}"
 AIK_WORK="$BUILD_DIR/aik-work"
 
 OUTPUT_IMG="$BUILD_DIR/uefi_boot.img"
 OUTPUT_TAR="$BUILD_DIR/uefi_boot.tar"
 OUTPUT_ZIP="$BUILD_DIR/tinos-mobile-twrp.zip"
+COSMOS_FAT_IMAGE="$BUILD_DIR/cosmos-payload.fat"
+COSMOS_FAT_SIZE_BYTES=16777216
 
 COSMOS_KERNEL="$COSMOS_OUT/Tinos_mobile.kernel.elf"
+COSMOS_PAYLOAD="$BUILD_DIR/cosmos-payload"
 
 # Set these to verified values before installing the ZIP.
 TWRP_DEVICE_IDS="${TWRP_DEVICE_IDS:-UNCONFIGURED}"
@@ -71,7 +78,10 @@ require_file() {
 
 # ---------------- DEPENDENCIES ------------------------------
 
-for cmd in cosmos tar zip unzip sha256sum file cp; do
+for cmd in \
+    cosmos tar zip unzip sha256sum file cp cmp git \
+    mkfs.vfat mmd mcopy truncate stat make aarch64-linux-gnu-gcc
+do
     require_command "$cmd"
 done
 
@@ -80,6 +90,10 @@ require_file "$STOCK_BOOT"
 
 require_file "$LIMINE_EFI"
 require_file "$LIMINE_CFG"
+
+if [[ -f "$LIMINE_BUILD_EFI" ]] && ! cmp -s "$LIMINE_EFI" "$LIMINE_BUILD_EFI"; then
+    fail "Staged Limine EFI is stale; run ./prep-env.sh before packaging"
+fi
 
 [[ -x "$AIK_DIR/unpackimg.sh" ]] ||
     fail "Android Image Kitchen unpackimg.sh not found"
@@ -103,35 +117,96 @@ if [[ "$BUILD_COSMOS" == "1" ]]; then
         -a arm64
 
     require_file "$COSMOS_KERNEL"
-
-    mkdir -p "$BUILD_DIR/cosmos-payload"
-
-    cp "$COSMOS_KERNEL" \
-        "$BUILD_DIR/cosmos-payload/cosmos.bin"
-
-    cp "$LIMINE_EFI" \
-        "$BUILD_DIR/cosmos-payload/BOOTAA64.EFI"
-
-    cp "$LIMINE_CFG" \
-        "$BUILD_DIR/cosmos-payload/limine.conf"
 else
     log "[1/6] Skipping Cosmos build"
 fi
+
+require_file "$COSMOS_KERNEL"
+
+rm -rf "$COSMOS_PAYLOAD"
+mkdir -p "$COSMOS_PAYLOAD/EFI/BOOT" "$COSMOS_PAYLOAD/boot"
+
+cp "$COSMOS_KERNEL" \
+    "$COSMOS_PAYLOAD/boot/Tinos_mobile.kernel.elf"
+
+cp "$LIMINE_EFI" \
+    "$COSMOS_PAYLOAD/EFI/BOOT/BOOTAA64.EFI"
+
+cp "$LIMINE_CFG" \
+    "$COSMOS_PAYLOAD/limine.conf"
+
+log "Creating embedded Limine FAT volume"
+
+rm -f "$COSMOS_FAT_IMAGE"
+truncate -s "$COSMOS_FAT_SIZE_BYTES" "$COSMOS_FAT_IMAGE"
+mkfs.vfat -F 16 "$COSMOS_FAT_IMAGE"
+
+mmd -i "$COSMOS_FAT_IMAGE" ::/EFI
+mmd -i "$COSMOS_FAT_IMAGE" ::/EFI/BOOT
+mmd -i "$COSMOS_FAT_IMAGE" ::/boot
+mcopy -i "$COSMOS_FAT_IMAGE" \
+    "$COSMOS_PAYLOAD/EFI/BOOT/BOOTAA64.EFI" \
+    ::/EFI/BOOT/BOOTAA64.EFI
+mcopy -i "$COSMOS_FAT_IMAGE" \
+    "$COSMOS_PAYLOAD/boot/Tinos_mobile.kernel.elf" \
+    ::/boot/Tinos_mobile.kernel.elf
+mcopy -i "$COSMOS_FAT_IMAGE" \
+    "$COSMOS_PAYLOAD/limine.conf" \
+    ::/limine.conf
 
 # ---------------- 2. BUILD EDK2 -----------------------------
 
 if [[ "$BUILD_EDK2" == "1" ]]; then
     log "[2/6] Building Exynos7885 EDK2"
 
+    EDK2_PATCH_APPLIED=0
+    if ! git -C "$EDK2_DIR" apply --reverse --check "$EDK2_PATCH" >/dev/null 2>&1; then
+        git -C "$EDK2_DIR" apply --check "$EDK2_PATCH" ||
+            fail "EDK2 patch does not apply cleanly: $EDK2_PATCH"
+        git -C "$EDK2_DIR" apply "$EDK2_PATCH" ||
+            fail "Failed to apply EDK2 patch: $EDK2_PATCH"
+        EDK2_PATCH_APPLIED=1
+        trap 'if [[ "$EDK2_PATCH_APPLIED" == "1" ]]; then git -C "$EDK2_DIR" apply --reverse "$EDK2_PATCH" || echo "ERROR: Failed to restore EDK2 patch state" >&2; fi' EXIT
+    fi
+
     (
         cd "$EDK2_DIR"
         ./build.sh
     )
+
+    if [[ "$EDK2_PATCH_APPLIED" == "1" ]]; then
+        git -C "$EDK2_DIR" apply --reverse "$EDK2_PATCH" ||
+            fail "Failed to restore EDK2 source after build"
+        EDK2_PATCH_APPLIED=0
+        trap - EXIT
+    fi
 else
     log "[2/6] Using existing EDK2 build"
 fi
 
 require_file "$EDK2_UEFI"
+require_file "$EDK2_FD"
+
+EDK2_FD_SIZE="$(stat -c '%s' "$EDK2_FD")"
+[[ "$EDK2_FD_SIZE" -eq 2097152 ]] ||
+    fail "Unexpected EDK2 firmware size: $EDK2_FD_SIZE bytes (expected 2097152)"
+
+COSMOS_FAT_SIZE="$(stat -c '%s' "$COSMOS_FAT_IMAGE")"
+BOOTSHIM_SIZE="$((EDK2_FD_SIZE + COSMOS_FAT_SIZE))"
+BOOTSHIM_SIZE_HEX="$(printf '0x%x' "$BOOTSHIM_SIZE")"
+
+# The BootShim copies the appended firmware and FAT volume to the fixed
+# firmware address, so its Linux image header must describe both payloads.
+rm -f "$EDK2_DIR/BootShim/BootShim.elf"
+make -C "$EDK2_DIR/BootShim" \
+    UEFI_BASE=0x90000000 \
+    "UEFI_SIZE=$BOOTSHIM_SIZE_HEX"
+
+cat \
+    "$EDK2_DIR/BootShim/BootShim.bin" \
+    "$EDK2_FD" \
+    "$COSMOS_FAT_IMAGE" \
+    > "$EDK2_UEFI"
 
 [[ -s "$EDK2_UEFI" ]] ||
     fail "EDK2 UEFI output is empty"
@@ -205,11 +280,12 @@ mkdir -p "$ODIN_DIR"
 
 # Odin expects the partition image named boot.img.
 cp "$OUTPUT_IMG" "$ODIN_DIR/boot.img"
+cp -a "$COSMOS_PAYLOAD" "$ODIN_DIR/cosmos-payload"
 
 tar -H ustar \
     -cf "$OUTPUT_TAR" \
     -C "$ODIN_DIR" \
-    boot.img
+    boot.img cosmos-payload
 
 # ---------------- 6. CREATE TWRP ZIP -----------------------
 
@@ -222,6 +298,7 @@ rm -rf "$TWRP_DIR"
 mkdir -p "$TWRP_DIR/META-INF/com/google/android"
 
 cp "$OUTPUT_IMG" "$TWRP_DIR/boot.img"
+cp -a "$COSMOS_PAYLOAD" "$TWRP_DIR/cosmos-payload"
 
 # Validate configuration strings before inserting them.
 if [[ "$TWRP_DEVICE_IDS" != "UNCONFIGURED" ]]; then
@@ -329,7 +406,7 @@ chmod 0755 \
 
 (
     cd "$TWRP_DIR"
-    zip -X -r "$OUTPUT_ZIP" META-INF boot.img
+    zip -X -r "$OUTPUT_ZIP" META-INF boot.img cosmos-payload
 )
 
 # ---------------- FINISHED ---------------------------------
@@ -342,6 +419,7 @@ echo
 echo "IMG:  $OUTPUT_IMG"
 echo "TAR:  $OUTPUT_TAR"
 echo "ZIP:  $OUTPUT_ZIP"
+echo "FAT:  $COSMOS_FAT_IMAGE"
 
 echo
 echo "EDK2 payload:"

@@ -20,21 +20,16 @@ This is the design implied by `prep-env.sh`, `Build-bootable-image-sm-a105fs.sh`
 
 ## What each layer does
 
-1. **Android boot image:** the packaging script invokes `mkbootimg` with a payload named `payload.bin` as the kernel field and a 32 MiB FAT image as the ramdisk field. The script comments identify its addresses and page size as values to replace for the unpacked SM-A105FN boot image.
-2. **EDK2 firmware:** `prep-env.sh` builds Exynos 7884/7885 UEFI firmware. The packer concatenates a stock DTB to a hard-coded EDK2 `.fd` file if `stock_boot/boot.img-dtb` exists, otherwise it uses the firmware file alone. Appending a DTB this way is a script assumption; it is not demonstrated here as a universally valid firmware handoff format.
-3. **EFI filesystem and Limine:** the packer creates a FAT32 image with `EFI/BOOT/BOOTAA64.EFI`, a Limine configuration at the filesystem root, and the kernel payload. The UEFI removable-media path `EFI/BOOT/BOOTAA64.EFI` is intended to let EDK2 launch Limine.
+1. **Android boot image:** the packaging script replaces the unpacked image's kernel payload with BootShim, the EDK2 firmware, and the appended FAT volume. It preserves the stock ramdisk and other boot-image components.
+2. **EDK2 firmware:** `prep-env.sh` and the Exynos build wrapper build the AArch64 firmware. The image packer rebuilds BootShim's image-size field so it covers the firmware plus the appended FAT volume.
+3. **EFI filesystem and Limine:** a FAT filesystem contains `EFI/BOOT/BOOTAA64.EFI`, a Limine configuration at the filesystem root, and the kernel payload. EDK2 exposes the appended volume as a RAM disk, registers it as the next boot option, and uses the standard AArch64 fallback path to launch Limine. The ARM64 kernel carries an explicit Limine base revision 6 request; the AArch64 bootloader rejects the implicit revision 0. A tracked patch temporarily adds identity mappings for usable AArch64 RAM because the Cosmos page allocator still dereferences physical addresses as pointers.
 4. **Kernel load:** Limine reads `limine.conf` and should load the referenced kernel file. The current config requests `/boot/Tinos_mobile.kernel.elf` using `boot():/` as the filesystem root.
 
-## Current integration mismatches
+## Current packaging behavior
 
-The chain needs alignment before it can work as documented:
+The packaging script stages the Limine EFI application, Cosmos kernel, and Limine config under `build_artifacts/cosmos-payload/`, then copies them into a 16 MiB FAT image at `EFI/BOOT/BOOTAA64.EFI`, `boot/Tinos_mobile.kernel.elf`, and `limine.conf`. The Limine config uses `timeout: 0` to boot the default entry immediately without a keyboard or menu selection. Run `prep-env.sh` after changing the Limine patch so `staging/BOOTAA64.EFI` is rebuilt with the compatibility mapping. The script appends the FAT image after the 2 MiB EDK2 firmware image and rebuilds the BootShim header with the combined payload size. The EDK2 platform registers the appended bytes as a RAM disk before boot option discovery. Its source changes are stored in `patches/edk2-exynos7885/001-embedded-cosmos-boot.patch`; the packaging script temporarily applies this patch while building EDK2 and restores the external submodule afterward. The staged directory is also included in the generated Odin TAR and TWRP ZIP for inspection.
 
-- The builder copies `BOOTAA64.EFI` to `staging/BOOTAA64.EFI`; the packer looks for `staging/limine/BOOTAA64.EFI`.
-- The packer places the Cosmos output at `/cosmos.bin`; the Limine config asks for `/boot/Tinos_mobile.kernel.elf`.
-- The packer's EDK2 input path is a fixed build-tree path, while the preparation script stages firmware at `staging/UEFI.fd`.
-- The solution and Cosmos project names the kernel `Tinos_mobile.kernel`; the packer expects `Tinos_mobile.kernel.bin`.
-
-These are concrete file/name discrepancies, separate from lower-level questions such as whether the chosen Android boot image fields, DTB handoff, or load offsets are correct on a target device.
+The generated Android `boot.img` still contains the EDK2 payload as its kernel and preserves the stock ramdisk. The FAT volume is part of the EDK2 payload loaded from that image, not a separate Android partition. This boot chain has not yet been verified on the target device.
 
 ## Expected kernel behavior today
 

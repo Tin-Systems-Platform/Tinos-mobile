@@ -1,0 +1,44 @@
+diff --git a/common/protos/limine.c b/common/protos/limine.c
+index 36c350a6..8f494beb 100644
+--- a/common/protos/limine.c
++++ b/common/protos/limine.c
+@@ -178,6 +178,12 @@ static pagemap_t build_pagemap(int base_revision,
+                                uint64_t physical_base, uint64_t virtual_base,
+                                uint64_t direct_map_offset) {
+     pagemap_t pagemap = new_pagemap(paging_mode);
++#if defined(__aarch64__)
++    // Cosmos still accesses usable physical memory through identity addresses.
++    bool identity_map = true;
++#else
++    bool identity_map = base_revision == 0;
++#endif
+ 
+     if (ranges_count == 0) {
+         panic(true, "limine: ranges_count == 0");
+@@ -264,7 +270,7 @@ static pagemap_t build_pagemap(int base_revision,
+ flush:
+         if (pending_top > pending_base) {
+             uint64_t len = pending_top - pending_base;
+-            if (base_revision == 0) {
++            if (identity_map) {
+                 map_pages(pagemap, pending_base, pending_base, VMM_FLAG_WRITE, len);
+             }
+             map_pages(pagemap, direct_map_offset + pending_base, pending_base, VMM_FLAG_WRITE, len);
+@@ -275,7 +281,7 @@ flush:
+ 
+     if (pending_top > pending_base) {
+         uint64_t len = pending_top - pending_base;
+-        if (base_revision == 0) {
++        if (identity_map) {
+             map_pages(pagemap, pending_base, pending_base, VMM_FLAG_WRITE, len);
+         }
+         map_pages(pagemap, direct_map_offset + pending_base, pending_base, VMM_FLAG_WRITE, len);
+@@ -295,7 +301,7 @@ flush:
+         uint64_t aligned_top    = ALIGN_UP(top, 0x1000, continue);
+         uint64_t aligned_length = aligned_top - aligned_base;
+ 
+-        if (base_revision == 0) {
++        if (identity_map) {
+             map_pages(pagemap, aligned_base, aligned_base, VMM_FLAG_WRITE | VMM_FLAG_FB, aligned_length);
+         }
+         map_pages(pagemap, direct_map_offset + aligned_base, aligned_base, VMM_FLAG_WRITE | VMM_FLAG_FB, aligned_length);
