@@ -1,4 +1,5 @@
 using System;
+using Tinos_mobile.UI;
 using Sys = Cosmos.Kernel.System;
 using Utils = Tinos_mobile.Utilities;
 
@@ -11,12 +12,14 @@ namespace Tinos_mobile.kernel
     {
         protected override void BeforeRun()
         {
-            Console.WriteLine("TEST");
+            MainInterface mainInterface = new MainInterface();
+            mainInterface.Initialize();
         }
 
         protected override void Run()
         {
-            
+            MainInterface mainInterface = new MainInterface();
+            mainInterface.main();
         }
     }
 }

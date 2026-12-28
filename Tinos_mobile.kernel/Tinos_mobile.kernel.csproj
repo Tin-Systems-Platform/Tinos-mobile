@@ -5,7 +5,7 @@
 	  <CosmosEnableMouse>disable</CosmosEnableMouse>
 	  <CosmosEnableNetwork>false</CosmosEnableNetwork>
 	  <CosmosEnablePci>false</CosmosEnablePci>
-	  <CosmosEnableUART>false</CosmosEnableUART>
+	  <CosmosEnableUART>true</CosmosEnableUART>
 	  <CosmosEnableInterrupts>false</CosmosEnableInterrupts>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
