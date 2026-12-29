@@ -18,6 +18,9 @@ LIMINE_PATCHES=(
     "$ROOT_DIR/patches/Limine/001-cosmos-aarch64-identity-map.patch"
     "$ROOT_DIR/patches/Limine/002-arm64-el1-gic-sre.patch"
 )
+EDK2_PATCHES=(
+    "$ROOT_DIR/patches/edk2/002-virtual-rtc-epoch-diagnostic.patch"
+)
 
 mkdir -p "$STAGING_DIR"
 
@@ -71,6 +74,35 @@ done
 
 echo "=== [1/2] Compiling EDK2 for Exynos 7884/7885 ==="
 
+EDK2_PATCHES_APPLIED=()
+restore_edk2_patches() {
+    local index
+    for ((index=${#EDK2_PATCHES_APPLIED[@]} - 1; index >= 0; index--)); do
+        git -C "$EDK2_REPO" apply --reverse "${EDK2_PATCHES_APPLIED[$index]}" || {
+            echo "ERROR: Failed to restore EDK2 source after build." >&2
+            return 1
+        }
+    done
+}
+
+trap 'restore_edk2_patches' EXIT
+
+for patch in "${EDK2_PATCHES[@]}"; do
+    if git -C "$EDK2_REPO" apply --reverse --check "$patch" >/dev/null 2>&1; then
+        continue
+    fi
+
+    git -C "$EDK2_REPO" apply --check "$patch" || {
+        echo "ERROR: EDK2 patch does not apply cleanly: $patch"
+        exit 1
+    }
+    git -C "$EDK2_REPO" apply "$patch" || {
+        echo "ERROR: Failed to apply EDK2 patch: $patch"
+        exit 1
+    }
+    EDK2_PATCHES_APPLIED+=("$patch")
+done
+
 pushd "$EDK2_EXYNOS_REPO" >/dev/null
 
 if [[ -f "./build.sh" ]]; then
@@ -107,6 +139,10 @@ else
 fi
 
 popd >/dev/null
+
+restore_edk2_patches
+EDK2_PATCHES_APPLIED=()
+trap - EXIT
 
 FD_PATH="$(find "$EDK2_EXYNOS_REPO" -type f -name '*UEFI.fd' -print -quit)"
 

@@ -1,0 +1,48 @@
+diff --git a/EmbeddedPkg/Library/VirtualRealTimeClockLib/VirtualRealTimeClockLib.c b/EmbeddedPkg/Library/VirtualRealTimeClockLib/VirtualRealTimeClockLib.c
+index f066b1f7e1..6f71ee70c9 100644
+--- a/EmbeddedPkg/Library/VirtualRealTimeClockLib/VirtualRealTimeClockLib.c
++++ b/EmbeddedPkg/Library/VirtualRealTimeClockLib/VirtualRealTimeClockLib.c
+@@ -55,6 +55,7 @@ LibGetTime (
+   UINT64      Remainder;
+   UINTN       EpochSeconds;
+   UINTN       Size;
++  EFI_STATUS  SetStatus;
+ 
+   if (Time == NULL) {
+     return EFI_INVALID_PARAMETER;
+@@ -88,18 +89,26 @@ LibGetTime (
+     //
+     EpochSeconds = BUILD_EPOCH;
+     DEBUG ((
+-      DEBUG_INFO,
+-      "LibGetTime: %s non volatile variable was not found - Using compilation time epoch.\n",
++      DEBUG_WARN,
++      "LibGetTime: %s was not found; using compilation time epoch. The clock may reset after reboot if variable storage is volatile.\n",
+       mEpochVariableName
+       ));
+ 
+-    EfiSetVariable (
+-      (CHAR16 *)mEpochVariableName,
+-      &gEfiCallerIdGuid,
+-      EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS,
+-      sizeof (EpochSeconds),
+-      &EpochSeconds
+-      );
++    SetStatus = EfiSetVariable (
++                  (CHAR16 *)mEpochVariableName,
++                  &gEfiCallerIdGuid,
++                  EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS,
++                  sizeof (EpochSeconds),
++                  &EpochSeconds
++                  );
++    if (EFI_ERROR (SetStatus)) {
++      DEBUG ((
++        DEBUG_WARN,
++        "LibGetTime: Failed to save %s; the compilation time epoch will be used again after reboot. Status = %r\n",
++        mEpochVariableName,
++        SetStatus
++        ));
++    }
+   }
+ 
+   Counter       = GetPerformanceCounter ();
