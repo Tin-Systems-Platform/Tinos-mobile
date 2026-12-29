@@ -22,6 +22,7 @@ namespace Tinos_mobile.kernel
             while (true)
             {
                 mainInterface.main();
+
             }
         }
     }
