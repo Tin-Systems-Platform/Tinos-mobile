@@ -19,7 +19,10 @@ namespace Tinos_mobile.kernel
         protected override void Run()
         {
             MainInterface mainInterface = new MainInterface();
-            mainInterface.main();
+            while (true)
+            {
+                mainInterface.main();
+            }
         }
     }
 }
