@@ -1,0 +1,36 @@
+diff --git a/common/protos/limine.c b/common/protos/limine.c
+--- a/common/protos/limine.c
++++ b/common/protos/limine.c
+@@ -629,6 +629,8 @@ noreturn void limine_load(char *config, char *cmdline) {
+     )) == NULL)
+         panic(true, "limine: Failed to open executable with path `%#`. Is the path correct?", kernel_path);
+ 
++    print("BOOTDBG: opened kernel file (%U bytes)\n", (uint64_t)kernel_file->size);
++
+     char *k_path_copy = ext_mem_alloc(strlen(kernel_path) + 1);
+     strcpy(k_path_copy, kernel_path);
+     char *k_resource = NULL, *k_root = NULL, *k_path = NULL, *k_hash = NULL;
+@@ -747,6 +749,8 @@ noreturn void limine_load(char *config, char *cmdline) {
+             base_rev_p1_ptr = &p[1];
+         }
+     }
++
++    print("BOOTDBG: kernel image loaded; entry point %X\n", entry_point);
+     if (base_rev_p1_ptr != NULL) {
+         *base_rev_p1_ptr = base_revision;
+     }
+@@ -2318,6 +2322,7 @@ FEAT_END
+ 
+     if (want_el2) {
++        print("BOOTDBG: about to hand off to kernel at EL2 (%X)\n", entry_point);
+         enter_in_el2(entry_point, reported_stack, LIMINE_SCTLR, LIMINE_MAIR(fb_attr), LIMINE_TCR(tsz, pa, ds),
+                      make_ttbr(pagemap, 0),
+                      make_ttbr(pagemap, 1),
+                      direct_map_offset);
+@@ -2343,5 +2348,6 @@ FEAT_END
+                 print("limine: enabled GIC system registers for EL1\n");
+             }
+         }
+ 
++        print("BOOTDBG: about to hand off to kernel at EL1 (%X)\n", entry_point);
+         enter_in_el1(entry_point, reported_stack, LIMINE_SCTLR, LIMINE_MAIR(fb_attr), LIMINE_TCR(tsz, pa, ds),

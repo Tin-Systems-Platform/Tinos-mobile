@@ -18,6 +18,7 @@ LIMINE_REPO="$ROOT_DIR/Limine"
 LIMINE_PATCHES=(
     "$ROOT_DIR/patches/Limine/001-cosmos-aarch64-identity-map.patch"
     "$ROOT_DIR/patches/Limine/002-arm64-el1-gic-sre.patch"
+    "$ROOT_DIR/patches/Limine/003-cosmos-handoff-debug.patch"
 )
 EDK2_EXYNOS_PATCHES=(
     "$ROOT_DIR/patches/edk2-exynos7885/003-s2mpu08-rtc.patch"

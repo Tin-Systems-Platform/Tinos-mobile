@@ -33,7 +33,7 @@ From the repository root:
 
 The script builds EDK2 for AArch64 using the Exynos project wrapper when present; otherwise it uses the upstream EDK2 build command and the `Exynos7885Pkg` description. It searches the Exynos source tree for a `*UEFI.fd` image and copies the first match to `staging/UEFI.fd`.
 
-It then temporarily applies `patches/Limine/001-cosmos-aarch64-identity-map.patch` and `patches/Limine/002-arm64-el1-gic-sre.patch` while building Limine, and restores the Limine submodule afterward. The identity-map compatibility patch keeps identity mappings for usable AArch64 memory because the current Cosmos page allocator writes to physical addresses directly, despite Limine base revision 6 no longer guaranteeing identity mappings. The GIC patch enables and verifies EL1 access to the GICv3 system registers before Limine hands off from EL2 to EL1. It copies `bin/BOOTAA64.EFI` to `staging/BOOTAA64.EFI`.
+It then temporarily applies `patches/Limine/001-cosmos-aarch64-identity-map.patch`, `patches/Limine/002-arm64-el1-gic-sre.patch`, and `patches/Limine/003-cosmos-handoff-debug.patch` while building Limine, and restores the Limine submodule afterward. The identity-map compatibility patch keeps identity mappings for usable AArch64 memory because the current Cosmos page allocator writes to physical addresses directly, despite Limine base revision 6 no longer guaranteeing identity mappings. The GIC patch enables and verifies EL1 access to the GICv3 system registers before Limine hands off from EL2 to EL1. The handoff-debug patch prints checkpoints after opening the kernel file, after loading the ELF, and immediately before the EL1 or EL2 transfer. It copies `bin/BOOTAA64.EFI` to `staging/BOOTAA64.EFI`.
 
 Generated files under `staging/` are ignored by Git. The script verifies that a firmware image and EFI binary are found, but it does not run either artifact on hardware or validate the complete boot chain.
 
@@ -99,3 +99,11 @@ RTC package's `HARDWARE.md` and `ARCHITECTURE.md` for the current evidence
 and remaining work.
 
 To stage parent-repository changes without attempting to stage dirty files inside submodules, run `./git-add-safe.sh`. It stages all other tracked and untracked changes and leaves submodule gitlinks untouched.
+
+
+## Notes
+The build toolchain uses patches to get everything to work. Currently the patches are for the following:
+- Cosmos kernel(This is left over from debugging): `patches/Cosmos/001-arm64-exception-registers.patch`
+- Limine bootloader: `patches/Limine/001-cosmos-aarch64-identity-map.patch`, `patches/Limine/002-arm64-el1-gic-sre.patch`, `patches/Limine/003-cosmos-handoff-debug.patch`
+- EDK2 firmware: `patches/edk2/001-embedded-cosmos-boot.patch`, `patches/edk2/002-gicv2-acpi-madt.patch`, `patches/edk2/003-s2mpu08-rtc.patch`, `patches/edk2/004-direct-cosmos-handoff.patch`
+- EDK2 Exynos wrapper: `patches/edk2-exynos7885/001-embedded-cosmos-boot.patch`, `patches/edk2-exynos7885/002-gicv2-acpi-madt.patch`, `patches/edk2-exynos7885/003-s2mpu08-rtc.patch`, `patches/edk2-exynos7885/004-direct-cosmos-handoff.patch`

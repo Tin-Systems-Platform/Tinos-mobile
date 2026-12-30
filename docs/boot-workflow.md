@@ -23,7 +23,7 @@ This is the design implied by `prep-env.sh`, `Build-bootable-image-sm-a105fs.sh`
 1. **Android boot image:** the packaging script replaces the unpacked image's kernel payload with BootShim, the EDK2 firmware, and the appended FAT volume. It preserves the stock ramdisk and other boot-image components.
 2. **EDK2 firmware:** `prep-env.sh` and the Exynos build wrapper build the AArch64 firmware. The image packer rebuilds BootShim's image-size field so it covers the firmware plus the appended FAT volume.
 3. **EFI filesystem and Limine:** a FAT filesystem contains `EFI/BOOT/BOOTAA64.EFI`, a Limine configuration at the filesystem root, and the kernel payload. EDK2 exposes the appended volume as a RAM disk and directly attempts to launch the AArch64 fallback application from it during the same boot. If the attempt returns, firmware logs its status. The ARM64 kernel carries an explicit Limine base revision 6 request; the AArch64 bootloader rejects the implicit revision 0. A tracked Limine patch temporarily adds identity mappings for usable AArch64 RAM because the Cosmos page allocator still dereferences physical addresses as pointers. Another Limine patch enables EL1 access to the GICv3 system-register interface before an EL2-to-EL1 handoff.
-4. **Kernel load:** Limine reads `limine.conf` and should load the referenced kernel file. The current config requests `/boot/Tinos_mobile.kernel.elf` using `boot():/` as the filesystem root.
+4. **Kernel load and handoff:** Limine reads `limine.conf` and loads `/boot/Tinos_mobile.kernel.elf` using `boot():/` as the filesystem root. The diagnostic Limine build prints `BOOTDBG` checkpoints after opening the ELF, after loading it, and immediately before the EL1 or EL2 transfer. If the last visible line is the handoff checkpoint, Limine reached the transfer call; that does not prove the kernel entry instruction executed.
 
 ## Current packaging behavior
 
@@ -31,6 +31,8 @@ The packaging script stages the Limine EFI application, Cosmos kernel, and Limin
 
 The generated Android `boot.img` still contains the EDK2 payload as its kernel and preserves the stock ramdisk. The FAT volume is part of the EDK2 payload loaded from that image, not a separate Android partition. This boot chain has not yet been verified on the target device.
 
-## Expected kernel behavior today
+## Handoff diagnostics
 
-`Tinos_mobile.kernel/Kernel.cs` prints `TEST` in the Cosmos `BeforeRun()` hook. Its `Run()` hook is empty. There is no implemented mobile shell, touch interface, display stack, or device boot manager in this entry point. A successful handoff to this kernel would be an early bring-up milestone, not evidence that phone hardware is fully supported.
+Limine emits three `BOOTDBG` checkpoints on the framebuffer: kernel file opened, kernel image loaded with its entry address, and immediately before transfer to EL1 or EL2. They distinguish file access and ELF loading from the final handoff attempt. There is no post-transfer marker in Limine because control has left the bootloader; confirming that Cosmos executes its first instruction requires a kernel-side marker or a temporary entry trampoline.
+
+The kernel itself remains an early bring-up milestone, not a complete mobile operating system.
