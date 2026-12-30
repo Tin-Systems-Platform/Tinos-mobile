@@ -1,0 +1,123 @@
+--- a/EXYNOS7885Pkg/Library/PlatformBootManagerLib/PlatformBm.c
++++ b/EXYNOS7885Pkg/Library/PlatformBootManagerLib/PlatformBm.c
+@@ -31,7 +31,6 @@
+ #include <Protocol/LoadedImage.h>
+ #include <Protocol/RamDisk.h>
+ #include <Guid/EventGroup.h>
+-#include <Guid/GlobalVariable.h>
+ #include <Guid/TtyTerm.h>
+ #include <Configuration/BootDevices.h>
+ 
+@@ -496,16 +495,12 @@
+ 
+ STATIC
+ EFI_STATUS
+-PlatformSetCosmosBootNext (
++PlatformBootCosmosLimine (
+   VOID
+   )
+ {
+   EFI_STATUS                       Status;
+   EFI_BOOT_MANAGER_LOAD_OPTION     BootOption;
+-  EFI_BOOT_MANAGER_LOAD_OPTION     *BootOptions;
+-  UINTN                            BootOptionCount;
+-  INTN                             OptionIndex;
+-  UINT16                           BootNext;
+ 
+   Status = EfiBootManagerInitializeLoadOption (
+              &BootOption,
+@@ -522,79 +517,18 @@
+     return Status;
+   }
+ 
+-  BootOptions = EfiBootManagerGetLoadOptions (&BootOptionCount, LoadOptionTypeBoot);
+-  if ((BootOptions == NULL) && (BootOptionCount > 0)) {
+-    DEBUG ((DEBUG_ERROR, "Unable to enumerate UEFI boot options\n"));
+-    EfiBootManagerFreeLoadOption (&BootOption);
+-    return EFI_OUT_OF_RESOURCES;
+-  }
+-
+-  OptionIndex = EfiBootManagerFindLoadOption (
+-                  &BootOption,
+-                  BootOptions,
+-                  BootOptionCount
+-                  );
+-
+-  if (OptionIndex == -1) {
+-    EfiBootManagerFreeLoadOptions (BootOptions, BootOptionCount);
+-    Status = EfiBootManagerAddLoadOptionVariable (&BootOption, 0);
+-    if (EFI_ERROR (Status)) {
+-      DEBUG ((DEBUG_ERROR, "Failed to save Cosmos boot option: %r\n", Status));
+-      EfiBootManagerFreeLoadOption (&BootOption);
+-      return Status;
+-    }
+-
+-    BootOptions = EfiBootManagerGetLoadOptions (&BootOptionCount, LoadOptionTypeBoot);
+-    if ((BootOptions == NULL) && (BootOptionCount > 0)) {
+-      DEBUG ((DEBUG_ERROR, "Unable to enumerate the Cosmos boot option\n"));
+-      EfiBootManagerFreeLoadOption (&BootOption);
+-      return EFI_OUT_OF_RESOURCES;
+-    }
+-
+-    OptionIndex = EfiBootManagerFindLoadOption (
+-                    &BootOption,
+-                    BootOptions,
+-                    BootOptionCount
+-                    );
+-  }
+-
+-  if (OptionIndex == -1) {
+-    DEBUG ((DEBUG_ERROR, "Cosmos boot option was not found after registration\n"));
+-    EfiBootManagerFreeLoadOptions (BootOptions, BootOptionCount);
+-    EfiBootManagerFreeLoadOption (&BootOption);
+-    return EFI_NOT_FOUND;
+-  }
+-
+-  if (BootOptions[OptionIndex].OptionNumber > MAX_UINT16) {
+-    DEBUG ((DEBUG_ERROR, "Cosmos boot option number exceeds the BootNext range\n"));
+-    EfiBootManagerFreeLoadOptions (BootOptions, BootOptionCount);
+-    EfiBootManagerFreeLoadOption (&BootOption);
+-    return EFI_BAD_BUFFER_SIZE;
+-  }
+-
+-  BootNext = (UINT16)BootOptions[OptionIndex].OptionNumber;
+-  EfiBootManagerFreeLoadOptions (BootOptions, BootOptionCount);
+-
+-  Status = gRT->SetVariable (
+-                  L"BootNext",
+-                  &gEfiGlobalVariableGuid,
+-                  EFI_VARIABLE_NON_VOLATILE |
+-                  EFI_VARIABLE_BOOTSERVICE_ACCESS |
+-                  EFI_VARIABLE_RUNTIME_ACCESS,
+-                  sizeof (BootNext),
+-                  &BootNext
+-                  );
++  DEBUG ((DEBUG_INFO, "Starting Limine from the embedded Cosmos FAT volume\n"));
++  EfiBootManagerBoot (&BootOption);
++  Status = BootOption.Status;
+   EfiBootManagerFreeLoadOption (&BootOption);
++
+   if (EFI_ERROR (Status)) {
+-    DEBUG ((DEBUG_ERROR, "Failed to set Cosmos BootNext: %r\n", Status));
+-    return Status;
++    DEBUG ((DEBUG_ERROR, "Cosmos Limine boot attempt failed: %r\n", Status));
+   }
+ 
+-  DEBUG ((DEBUG_INFO, "Set Cosmos Limine as the next boot option\n"));
+-  return EFI_SUCCESS;
++  return Status;
+ }
+ 
+-
+ STATIC
+ VOID
+ PlatformRegisterSetupKey(
+@@ -754,7 +688,7 @@
+   PlatformRegisterOptionsAndKeys ();
+ 
+   if (mCosmosRamDiskDevicePath != NULL) {
+-    PlatformSetCosmosBootNext ();
++    PlatformBootCosmosLimine ();
+   }
+ }
+ 

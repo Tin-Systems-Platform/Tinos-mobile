@@ -1,0 +1,22 @@
+diff --git a/EXYNOS7885Pkg/EXYNOS7885Pkg.dsc b/EXYNOS7885Pkg/EXYNOS7885Pkg.dsc
+index b02ee3c..e40ca2f 100644
+--- a/EXYNOS7885Pkg/EXYNOS7885Pkg.dsc
++++ b/EXYNOS7885Pkg/EXYNOS7885Pkg.dsc
+@@ -54,7 +54,7 @@
+   BootLogoLib|MdeModulePkg/Library/BootLogoLib/BootLogoLib.inf
+ 
+   SerialPortLib|EXYNOS7885Pkg/Library/InMemorySerialPortLib/InMemorySerialPortLib.inf
+-  RealTimeClockLib|EmbeddedPkg/Library/VirtualRealTimeClockLib/VirtualRealTimeClockLib.inf
++  RealTimeClockLib|S2MPU08-RTC-a105-fn/S2MPU08RtcLib.inf
+   TimeBaseLib|EmbeddedPkg/Library/TimeBaseLib/TimeBaseLib.inf
+ 
+   # USB Requirements
+diff --git a/build_common.sh b/build_common.sh
+index 09a5b06..be06635 100644
+--- a/build_common.sh
++++ b/build_common.sh
+@@ -1,3 +1,3 @@
+-export PACKAGES_PATH=$PWD/../edk2:$PWD/../edk2-platforms:$PWD
++export PACKAGES_PATH=$PWD/../edk2:$PWD/../edk2-platforms:$PWD:$PWD/..
+ export WORKSPACE=$PWD/workspace
+ . ../edk2/edksetup.sh

@@ -19,7 +19,9 @@ For an existing checkout:
 git submodule update --init --recursive
 ```
 
-The firmware and bootloader sources are submodules. `prep-env.sh` also synchronizes and updates them to the revisions recorded by this repository.
+The firmware, bootloader, and S2MPU08 RTC package sources are submodules.
+`prep-env.sh` synchronizes and updates them to the revisions recorded by
+this repository.
 
 ## 2. Prepare EDK2 and Limine
 
@@ -49,7 +51,7 @@ The kernel entry point currently writes `TEST` in `BeforeRun()` and has an empty
 
 ## 4. Package a device boot image (work in progress)
 
-The packaging helper is `Build-bootable-image-sm-a105fs.sh`. It builds the Cosmos kernel and Exynos EDK2 firmware, creates a 16 MiB FAT volume with Limine at `EFI/BOOT/BOOTAA64.EFI`, the kernel at `boot/Tinos_mobile.kernel.elf`, and `limine.conf` at the volume root. It appends the volume after the 2 MiB firmware and rebuilds the BootShim header to cover both. The EDK2 platform reserves that memory, registers the appended volume as a RAM disk, and sets Limine as the next boot option. EDK2 source changes are kept in `patches/edk2/` and `patches/edk2-exynos7885/`; the Exynos patches configure boot behavior and describe the platform's memory-mapped interrupt controller as GICv2. Both `Build-bootable-image-sm-a105fs.sh` and `prep-env.sh` apply the relevant patches temporarily for the EDK2 build, then restore the submodule worktrees. When `Limine/bin/BOOTAA64.EFI` exists, the helper rejects a stale staged loader that differs from it; rerun `./prep-env.sh` to refresh staging. The stock Android ramdisk remains in place. The Odin `.tar` and TWRP `.zip` also include the staged `cosmos-payload/` directory for inspection.
+The packaging helper is `Build-bootable-image-sm-a105fs.sh`. It builds the Cosmos kernel and Exynos EDK2 firmware, creates a 16 MiB FAT volume with Limine at `EFI/BOOT/BOOTAA64.EFI`, the kernel at `boot/Tinos_mobile.kernel.elf`, and `limine.conf` at the volume root. It appends the volume after the 2 MiB firmware and rebuilds the BootShim header to cover both. The EDK2 platform reserves that memory, registers the appended volume as a RAM disk, and attempts to launch Limine directly during the same boot. Firmware logs report whether this attempt returns an error. The Exynos platform config now uses the ARM generic timer PPIs described by the Exynos 7885 device tree for the non-secure physical and virtual timer interrupts; Limine's menu countdown depends on EDK2 delivering those timer events. EDK2 source changes are kept in `patches/edk2/` and `patches/edk2-exynos7885/`; the Exynos patches configure boot behavior and describe the platform's memory-mapped interrupt controller as GICv2. Both `Build-bootable-image-sm-a105fs.sh` and `prep-env.sh` apply the relevant patches temporarily for the EDK2 build, then restore the submodule worktrees. When `Limine/bin/BOOTAA64.EFI` exists, the helper rejects a stale staged loader that differs from it; rerun `./prep-env.sh` to refresh staging. The stock Android ramdisk remains in place. The Odin `.tar` and TWRP `.zip` also include the staged `cosmos-payload/` directory for inspection.
 
 The identity-map patch is a compatibility workaround; the cleaner long-term fix is for Cosmos's allocator to use Limine's HHDM. The EDK2 firmware path, Android boot image parameters, DTB handoff, appended RAM-disk address, and device-specific boot offsets still require validation before use on hardware. The TWRP installer flashes only `boot.img`; the payload directory in the ZIP is for inspection and is not separately installed.
 
@@ -81,8 +83,19 @@ Generated artifacts are ignored under `build_artifacts/`.
 
 ## Firmware clock
 
-The Exynos platform selects EDK2's `VirtualRealTimeClockLib`; this is a software clock, not the Galaxy A10's PMIC RTC. If `RtcEpochSeconds` is absent, `LibGetTime` starts from the firmware build timestamp and tries to save it as an EFI variable. The platform enables `PcdEmuVariableNvModeEnable`, so EDK2 emulates nonvolatile variables in memory. That does not preserve the epoch across a full power cycle, and the warning can recur on each boot. It is expected on this configuration and does not by itself indicate that firmware startup failed. `patches/edk2/002-virtual-rtc-epoch-diagnostic.patch` clarifies this warning and reports when the EFI variable write fails.
+The A10 build selects the standalone `S2MPU08RtcLib` package for
+`RealTimeClockLib`. Its codec and EDK II interface are linked into firmware,
+but the hardware transport remains a fail-closed stub. Hardware reads and
+writes are unsupported; the library serves a volatile build-time software
+clock so UEFI time callers can proceed. RTC alarm and wakeup services remain
+unsupported. This integration verifies package selection and compilation; it
+does not establish ACPM ownership, PMIC access, or successful boot on the
+phone.
 
-The current fallback can only provide an approximate time since firmware compilation. A durable, correct clock needs either a real Exynos 7884/7885 RTC driver wired into the platform, or a supported handoff that supplies wall-clock time from Android. A persistent EFI variable store also needs a verified flash region and safe write support; enabling nonvolatile variable flags alone cannot make the emulated store persistent. The Galaxy A10 firmware path has not yet been validated against its RTC hardware.
+The previous `VirtualRealTimeClockLib` build-time epoch behavior no longer
+applies to the A10 platform configuration. Hardware-backed time requires an
+ACPM transport and a verified runtime ownership contract. See the standalone
+RTC package's `HARDWARE.md` and `ARCHITECTURE.md` for the current evidence
+and remaining work.
 
 To stage parent-repository changes without attempting to stage dirty files inside submodules, run `./git-add-safe.sh`. It stages all other tracked and untracked changes and leaves submodule gitlinks untouched.

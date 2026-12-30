@@ -24,9 +24,9 @@ EDK2_DIR="$ROOT_DIR/edk2-exynos7885"
 EDK2_PATCHES=(
     "$ROOT_DIR/patches/edk2-exynos7885/001-embedded-cosmos-boot.patch"
     "$ROOT_DIR/patches/edk2-exynos7885/002-gicv2-acpi-madt.patch"
-)
-EDK2_COMMON_PATCHES=(
-    "$ROOT_DIR/patches/edk2/002-virtual-rtc-epoch-diagnostic.patch"
+    "$ROOT_DIR/patches/edk2-exynos7885/003-s2mpu08-rtc.patch"
+    "$ROOT_DIR/patches/edk2-exynos7885/004-direct-cosmos-handoff.patch"
+    "$ROOT_DIR/patches/edk2-exynos7885/005-arm-generic-timer-ppis.patch"
 )
 EDK2_UEFI="$EDK2_DIR/workspace/UEFI"
 EDK2_FD="$EDK2_DIR/workspace/Build/EXYNOS7885Pkg/DEBUG_GCC5/FV/EXYNOS7885PKG_UEFI.fd"
@@ -166,7 +166,6 @@ if [[ "$BUILD_EDK2" == "1" ]]; then
     log "[2/6] Building Exynos7885 EDK2"
 
     EDK2_PATCHES_APPLIED=()
-    EDK2_COMMON_PATCHES_APPLIED=()
     restore_edk2_patches() {
         local index
         for ((index=${#EDK2_PATCHES_APPLIED[@]} - 1; index >= 0; index--)); do
@@ -175,27 +174,9 @@ if [[ "$BUILD_EDK2" == "1" ]]; then
                 return 1
             }
         done
-        for ((index=${#EDK2_COMMON_PATCHES_APPLIED[@]} - 1; index >= 0; index--)); do
-            git -C "$ROOT_DIR/edk2" apply --reverse "${EDK2_COMMON_PATCHES_APPLIED[$index]}" || {
-                echo "ERROR: Failed to restore common EDK2 patch state" >&2
-                return 1
-            }
-        done
     }
 
     trap 'restore_edk2_patches' EXIT
-
-    for patch in "${EDK2_COMMON_PATCHES[@]}"; do
-        if git -C "$ROOT_DIR/edk2" apply --reverse --check "$patch" >/dev/null 2>&1; then
-            continue
-        fi
-
-        git -C "$ROOT_DIR/edk2" apply --check "$patch" ||
-            fail "Common EDK2 patch does not apply cleanly: $patch"
-        git -C "$ROOT_DIR/edk2" apply "$patch" ||
-            fail "Failed to apply common EDK2 patch: $patch"
-        EDK2_COMMON_PATCHES_APPLIED+=("$patch")
-    done
 
     for patch in "${EDK2_PATCHES[@]}"; do
         if git -C "$EDK2_DIR" apply --reverse --check "$patch" >/dev/null 2>&1; then

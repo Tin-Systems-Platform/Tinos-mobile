@@ -7,6 +7,9 @@
 [submodule "edk2-exynos7885"]
 	path = edk2-exynos7885
 	url = https://github.com/sonic011gamer/edk2-exynos7885.git
+[submodule "S2MPU08-RTC-a105-fn"]
+	path = S2MPU08-RTC-a105-fn
+	url = https://github.com/Tin-Systems-Platform/S2MPU08-RTC-a105-fn.git
 [submodule "Limine"]
 	path = Limine
 	url = https://github.com/Limine-Bootloader/Limine.git
